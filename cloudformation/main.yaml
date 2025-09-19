@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Showrunner React Application - Main CloudFormation Stack'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: 'dev'
+    AllowedValues: ['dev', 'staging', 'prod']
+    Description: 'Environment name'
+
+  DomainName:
+    Type: String
+    Default: ''
+    Description: 'Custom domain name (optional)'
+
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: 'SSL Certificate ARN (required if using custom domain)'
+
+Conditions:
+  HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasCertificate: !Not [!Equals [!Ref CertificateArn, '']]
+
+Resources:
+  # VPC Stack
+  VPCStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/vpc.yaml'
+      Parameters:
+        Environment: !Ref Environment
+
+  # ECS Stack
+  ECSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: VPCStack
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/ecs.yaml'
+      Parameters:
+        Environment: !Ref Environment
+        VpcId: !GetAtt VPCStack.Outputs.VpcId
+        PublicSubnet1: !GetAtt VPCStack.Outputs.PublicSubnet1
+        PublicSubnet2: !GetAtt VPCStack.Outputs.PublicSubnet2
+        PrivateSubnet1: !GetAtt VPCStack.Outputs.PrivateSubnet1
+        PrivateSubnet2: !GetAtt VPCStack.Outputs.PrivateSubnet2
+        DomainName: !Ref DomainName
+        CertificateArn: !Ref CertificateArn
+
+  # S3 Bucket for CloudFormation templates
+  CloudFormationBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${AWS::StackName}-cloudformation-bucket'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+Outputs:
+  ApplicationURL:
+    Description: 'URL of the deployed application'
+    Value: !GetAtt ECSStack.Outputs.ApplicationURL
+    Export:
+      Name: !Sub '${AWS::StackName}-ApplicationURL'
+
+  LoadBalancerDNS:
+    Description: 'Load Balancer DNS name'
+    Value: !GetAtt ECSStack.Outputs.LoadBalancerDNS
+    Export:
+      Name: !Sub '${AWS::StackName}-LoadBalancerDNS'
