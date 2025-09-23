@@ -1,0 +1,114 @@
+name: Deploy to AWS ECR
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: # Allow manual triggering
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: dev-showrunner
+
+jobs:
+  deploy:
+    name: Build and Deploy to ECR
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run linting
+      run: npm run lint
+
+    - name: Run type checking
+      run: npm run typecheck
+
+    - name: Build application
+      run: npm run build
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Login to Amazon ECR
+      id: login-ecr
+      uses: aws-actions/amazon-ecr-login@v2
+
+    - name: Get ECR repository URI
+      id: get-ecr-uri
+      run: |
+        # Try to get ECR URI from existing ECS stack
+        ECR_URI=$(aws cloudformation describe-stacks \
+          --stack-name "showrunner-dev-ecs" \
+          --region ${{ env.AWS_REGION }} \
+          --query 'Stacks[0].Outputs[?OutputKey==`ECRRepositoryURI`].OutputValue' \
+          --output text 2>/dev/null || echo "")
+        
+        if [ -z "$ECR_URI" ]; then
+          # Fallback: construct URI from account ID
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          ECR_URI="$ACCOUNT_ID.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/${{ env.ECR_REPOSITORY }}"
+          echo "Using constructed ECR URI: $ECR_URI"
+        else
+          echo "Found ECR URI from CloudFormation: $ECR_URI"
+        fi
+        
+        echo "ecr-uri=$ECR_URI" >> $GITHUB_OUTPUT
+
+    - name: Create ECR repository if it doesn't exist
+      run: |
+        aws ecr describe-repositories --repository-names ${{ env.ECR_REPOSITORY }} --region ${{ env.AWS_REGION }} || \
+        aws ecr create-repository --repository-name ${{ env.ECR_REPOSITORY }} --region ${{ env.AWS_REGION }}
+
+    - name: Build Docker image
+      run: |
+        docker build -t ${{ steps.get-ecr-uri.outputs.ecr-uri }}:${{ github.sha }} .
+        docker tag ${{ steps.get-ecr-uri.outputs.ecr-uri }}:${{ github.sha }} ${{ steps.get-ecr-uri.outputs.ecr-uri }}:latest
+
+    - name: Push Docker image to ECR
+      run: |
+        docker push ${{ steps.get-ecr-uri.outputs.ecr-uri }}:${{ github.sha }}
+        docker push ${{ steps.get-ecr-uri.outputs.ecr-uri }}:latest
+
+    - name: Update ECS service (if exists)
+      run: |
+        # Check if ECS service exists and update it to use the new image
+        SERVICE_ARN=$(aws ecs describe-services \
+          --cluster "dev-showrunner-cluster" \
+          --services "dev-showrunner-service" \
+          --region ${{ env.AWS_REGION }} \
+          --query 'services[0].serviceArn' \
+          --output text 2>/dev/null || echo "None")
+        
+        if [ "$SERVICE_ARN" != "None" ] && [ "$SERVICE_ARN" != "" ]; then
+          echo "ECS service found, forcing new deployment..."
+          aws ecs update-service \
+            --cluster "dev-showrunner-cluster" \
+            --service "dev-showrunner-service" \
+            --force-new-deployment \
+            --region ${{ env.AWS_REGION }}
+          echo "ECS service deployment initiated"
+        else
+          echo "ECS service not found - skipping service update"
+        fi
+
+    - name: Output deployment info
+      run: |
+        echo "🚀 Deployment completed successfully!"
+        echo "Docker image: ${{ steps.get-ecr-uri.outputs.ecr-uri }}:${{ github.sha }}"
+        echo "Also tagged as: ${{ steps.get-ecr-uri.outputs.ecr-uri }}:latest"
+        echo "Commit SHA: ${{ github.sha }}"
+        echo "Region: ${{ env.AWS_REGION }}"
