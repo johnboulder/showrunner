@@ -1,5 +1,6 @@
 import type { Route } from './+types/schedule';
 import type { AppPage } from './route';
+import { ProtectedRoute } from '../components/ProtectedRoute';
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -10,10 +11,12 @@ export function meta({}: Route.MetaArgs) {
 
 function Schedule() {
   return (
-    <div className="container mt-4">
-      <h1>Schedule</h1>
-      <p>View and manage your schedule here.</p>
-    </div>
+    <ProtectedRoute>
+      <div className="container mt-4">
+        <h1>Schedule</h1>
+        <p>View and manage your schedule here.</p>
+      </div>
+    </ProtectedRoute>
   );
 }
 

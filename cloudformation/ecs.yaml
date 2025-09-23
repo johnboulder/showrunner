@@ -146,9 +146,9 @@ Resources:
       Protocol: HTTP
       DefaultActions:
         - Type: !If
-          - HasCertificate
-          - redirect
-          - forward
+            - HasCertificate
+            - redirect
+            - forward
           RedirectConfig: !If
             - HasCertificate
             - Protocol: HTTPS

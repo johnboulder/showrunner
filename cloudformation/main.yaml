@@ -23,30 +23,6 @@ Conditions:
   HasCertificate: !Not [!Equals [!Ref CertificateArn, '']]
 
 Resources:
-  # VPC Stack
-  VPCStack:
-    Type: AWS::CloudFormation::Stack
-    Properties:
-      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/vpc.yaml'
-      Parameters:
-        Environment: !Ref Environment
-
-  # ECS Stack
-  ECSStack:
-    Type: AWS::CloudFormation::Stack
-    DependsOn: VPCStack
-    Properties:
-      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/ecs.yaml'
-      Parameters:
-        Environment: !Ref Environment
-        VpcId: !GetAtt VPCStack.Outputs.VpcId
-        PublicSubnet1: !GetAtt VPCStack.Outputs.PublicSubnet1
-        PublicSubnet2: !GetAtt VPCStack.Outputs.PublicSubnet2
-        PrivateSubnet1: !GetAtt VPCStack.Outputs.PrivateSubnet1
-        PrivateSubnet2: !GetAtt VPCStack.Outputs.PrivateSubnet2
-        DomainName: !Ref DomainName
-        CertificateArn: !Ref CertificateArn
-
   # S3 Bucket for CloudFormation templates
   CloudFormationBucket:
     Type: AWS::S3::Bucket
@@ -60,6 +36,44 @@ Resources:
       VersioningConfiguration:
         Status: Enabled
 
+  # Authentication Stack
+  AuthStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/auth.yaml'
+      Parameters:
+        Environment: !Ref Environment
+        AppName: showrunner
+      Capabilities:
+        - CAPABILITY_IAM
+        - CAPABILITY_NAMED_IAM
+
+  # VPC Stack
+  VPCStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/vpc.yaml'
+      Parameters:
+        Environment: !Ref Environment
+
+  # ECS Stack
+  ECSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - VPCStack
+      - AuthStack
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::StackName}-cloudformation-bucket.s3.${AWS::Region}.amazonaws.com/ecs.yaml'
+      Parameters:
+        Environment: !Ref Environment
+        VpcId: !GetAtt VPCStack.Outputs.VpcId
+        PublicSubnet1: !GetAtt VPCStack.Outputs.PublicSubnet1
+        PublicSubnet2: !GetAtt VPCStack.Outputs.PublicSubnet2
+        PrivateSubnet1: !GetAtt VPCStack.Outputs.PrivateSubnet1
+        PrivateSubnet2: !GetAtt VPCStack.Outputs.PrivateSubnet2
+        DomainName: !Ref DomainName
+        CertificateArn: !Ref CertificateArn
+
 Outputs:
   ApplicationURL:
     Description: 'URL of the deployed application'
@@ -72,3 +86,34 @@ Outputs:
     Value: !GetAtt ECSStack.Outputs.LoadBalancerDNS
     Export:
       Name: !Sub '${AWS::StackName}-LoadBalancerDNS'
+
+  # Authentication Outputs
+  UserPoolId:
+    Description: 'Cognito User Pool ID'
+    Value: !GetAtt AuthStack.Outputs.UserPoolId
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolId'
+
+  UserPoolClientId:
+    Description: 'Cognito User Pool Client ID'
+    Value: !GetAtt AuthStack.Outputs.UserPoolClientId
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolClientId'
+
+  IdentityPoolId:
+    Description: 'Cognito Identity Pool ID'
+    Value: !GetAtt AuthStack.Outputs.IdentityPoolId
+    Export:
+      Name: !Sub '${AWS::StackName}-IdentityPoolId'
+
+  OAuthDomain:
+    Description: 'Cognito OAuth Domain'
+    Value: !GetAtt AuthStack.Outputs.OAuthDomain
+    Export:
+      Name: !Sub '${AWS::StackName}-OAuthDomain'
+
+  ConfigurationsTableName:
+    Description: 'DynamoDB Configurations Table Name'
+    Value: !GetAtt AuthStack.Outputs.ConfigurationsTableName
+    Export:
+      Name: !Sub '${AWS::StackName}-ConfigurationsTable'

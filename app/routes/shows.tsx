@@ -1,5 +1,6 @@
 import type { Route } from './+types/shows';
 import type { AppPage } from './route';
+import { ProtectedRoute } from '../components/ProtectedRoute';
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: 'Shows - Showrunner' }, { name: 'description', content: 'Manage your shows' }];
@@ -7,10 +8,12 @@ export function meta({}: Route.MetaArgs) {
 
 function Shows() {
   return (
-    <div className="container mt-4">
-      <h1>Shows</h1>
-      <p>Manage and view your shows here.</p>
-    </div>
+    <ProtectedRoute>
+      <div className="container mt-4">
+        <h1>Shows</h1>
+        <p>Manage and view your shows here.</p>
+      </div>
+    </ProtectedRoute>
   );
 }
 

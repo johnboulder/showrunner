@@ -5,6 +5,7 @@ This guide walks you through deploying the Showrunner React application to AWS u
 ## Prerequisites
 
 1. **AWS CLI installed and configured**
+
    ```bash
    aws configure
    ```
@@ -23,6 +24,7 @@ This guide walks you through deploying the Showrunner React application to AWS u
 ## Architecture Overview
 
 The CloudFormation setup creates:
+
 - **VPC** with public/private subnets across 2 AZs
 - **Application Load Balancer** for high availability
 - **ECS Fargate** cluster for containerized deployment
@@ -35,21 +37,25 @@ The CloudFormation setup creates:
 ### 1. Deploy Infrastructure
 
 **Development Environment:**
+
 ```bash
 npm run deploy:dev
 ```
 
 **Staging Environment:**
+
 ```bash
 npm run deploy:staging
 ```
 
 **Production Environment:**
+
 ```bash
 npm run deploy:prod
 ```
 
 **Custom deployment with domain:**
+
 ```bash
 ./scripts/deploy.sh -s showrunner-prod -e prod -d yourdomain.com -c arn:aws:acm:us-east-1:123456789012:certificate/your-cert-id
 ```
@@ -108,6 +114,7 @@ For production deployments with custom domains:
 ## Scaling Configuration
 
 The setup includes auto-scaling based on CPU utilization:
+
 - **Target CPU:** 70%
 - **Min instances:** 2
 - **Max instances:** 10

@@ -9,6 +9,8 @@ import {
 
 import type { Route } from './+types/root';
 import { NavBar } from './components/NavBar';
+import { AuthProvider } from './contexts/AuthContext';
+import './config/auth'; // Initialize Amplify configuration
 import './app.css';
 
 export const links: Route.LinksFunction = () => [
@@ -48,10 +50,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <>
+    <AuthProvider>
       <NavBar />
       <Outlet />
-    </>
+    </AuthProvider>
   );
 }
 
