@@ -101,9 +101,6 @@ function Profile() {
                   <strong>Email:</strong> {userInfo.email || 'N/A'}
                 </p>
                 <p>
-                  <strong>Name:</strong> {userInfo.given_name || 'N/A'} {userInfo.family_name || ''}
-                </p>
-                <p>
                   <strong>User ID:</strong> {getUserId() || 'N/A'}
                 </p>
               </Card.Body>
