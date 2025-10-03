@@ -1,0 +1,103 @@
+version: '3.8'
+services:
+  # Supabase Database
+  db:
+    image: postgres:15-alpine
+    container_name: supabase_db
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  # Supabase Auth (GoTrue)
+  auth:
+    image: supabase/gotrue:v2.99.0
+    container_name: supabase_auth
+    depends_on:
+      - db
+    restart: unless-stopped
+    ports:
+      - "9999:9999"
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: http://localhost:9999
+
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:your-super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres?search_path=auth
+
+      GOTRUE_SITE_URL: http://localhost:3000
+      GOTRUE_URI_ALLOW_LIST: http://localhost:3000
+
+      GOTRUE_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+
+      GOTRUE_DISABLE_SIGNUP: false
+      GOTRUE_MAILER_AUTOCONFIRM: true
+      GOTRUE_SMTP_ADMIN_EMAIL: admin@localhost.com
+      GOTRUE_SMTP_HOST: localhost
+      GOTRUE_SMTP_PORT: 587
+      GOTRUE_SMTP_USER:
+      GOTRUE_SMTP_PASS:
+      GOTRUE_EXTERNAL_EMAIL_DISABLED: true
+
+      # Enable email/password signup
+      GOTRUE_PASSWORD_MIN_LENGTH: 6
+
+      # OAuth providers (optional)
+      GOTRUE_EXTERNAL_GITHUB_ENABLED: false
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: false
+    command: gotrue
+
+  # Supabase REST API (PostgREST)
+  rest:
+    image: postgrest/postgrest:v11.2.0
+    container_name: supabase_rest
+    depends_on:
+      - db
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      PGRST_DB_URI: postgres://postgres:your-super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      PGRST_DB_USE_LEGACY_GUCS: false
+
+  # Supabase Studio (Database Admin UI)
+  studio:
+    image: supabase/studio:20231103-ce42139
+    container_name: supabase_studio
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      STUDIO_PG_META_URL: http://meta:8080
+      POSTGRES_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+
+  # Supabase Meta (Database metadata API)
+  meta:
+    image: supabase/postgres-meta:v0.68.0
+    container_name: supabase_meta
+    depends_on:
+      - db
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PG_META_PORT: 8080
+      PG_META_DB_HOST: db
+      PG_META_DB_NAME: postgres
+      PG_META_DB_USER: postgres
+      PG_META_DB_PORT: 5432
+      PG_META_DB_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+
+volumes:
+  db_data:
