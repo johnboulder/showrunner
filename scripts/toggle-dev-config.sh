@@ -288,6 +288,9 @@ apply_configuration() {
             print_warning "No .ssh/config_work file found"
         fi
 
+        # Manage SSH agent for work configuration
+        manage_ssh_agent "WORK"
+
         print_success "Applied WORK configuration successfully!"
 
     elif [[ "$current_state" == "PERSONAL" ]]; then
@@ -316,10 +319,79 @@ apply_configuration() {
             print_warning "No .ssh/config_personal file found"
         fi
 
+        # Manage SSH agent for personal configuration
+        manage_ssh_agent "PERSONAL"
+
         print_success "Applied PERSONAL configuration successfully!"
     else
         print_error "Unknown DEV_CONFIG_STATE: $current_state"
         return 1
+    fi
+}
+
+# Function to manage SSH agent keys
+manage_ssh_agent() {
+    local config_state="$1"
+
+    print_status "Managing SSH agent for $config_state configuration..."
+
+    # Start SSH agent if not running
+    if [ -z "$SSH_AUTH_SOCK" ] || [ ! -S "$SSH_AUTH_SOCK" ]; then
+        print_status "Starting SSH agent..."
+        eval "$(ssh-agent -s)"
+        export SSH_AGENT_STARTED=true
+    fi
+
+    # Clear existing keys from agent
+    print_status "Clearing existing SSH keys from agent..."
+    ssh-add -D 2>/dev/null || print_warning "Could not clear SSH agent (might be empty)"
+
+    # Add appropriate keys based on configuration state
+    if [[ "$config_state" == "WORK" ]]; then
+        # Load work-specific SSH keys
+        local work_keys=(
+            "$HOME/.ssh/id_ed25519_work"
+            "$HOME/.ssh/id_rsa_work"
+            "$HOME/.ssh/id_ed25519"
+            "$HOME/.ssh/id_rsa"
+        )
+
+        for key in "${work_keys[@]}"; do
+            if [[ -f "$key" ]]; then
+                print_status "Adding work SSH key: $key"
+                if ssh-add "$key" 2>/dev/null; then
+                    print_success "Successfully added $key to SSH agent"
+                else
+                    print_warning "Failed to add $key to SSH agent (might require passphrase)"
+                fi
+            fi
+        done
+
+    elif [[ "$config_state" == "PERSONAL" ]]; then
+        # Load personal-specific SSH keys
+        local personal_keys=(
+            "$HOME/.ssh/id_ed25519_personal"
+            "$HOME/.ssh/id_rsa_personal"
+        )
+
+        for key in "${personal_keys[@]}"; do
+            if [[ -f "$key" ]]; then
+                print_status "Adding personal SSH key: $key"
+                if ssh-add "$key" 2>/dev/null; then
+                    print_success "Successfully added $key to SSH agent"
+                else
+                    print_warning "Failed to add $key to SSH agent (might require passphrase)"
+                fi
+            fi
+        done
+    fi
+
+    # Display loaded keys
+    print_status "Currently loaded SSH keys:"
+    if ssh-add -l 2>/dev/null; then
+        print_success "SSH agent keys loaded successfully"
+    else
+        print_warning "No SSH keys currently loaded in agent"
     fi
 }
 
