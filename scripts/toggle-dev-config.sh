@@ -2,7 +2,7 @@
 
 # Dev Config Toggle Script
 # Toggles between WORK and PERSONAL development configurations
-# Manages .npmrc, .aws/credentials, and .gitconfig files
+# Manages .npmrc, .aws/credentials, .gitconfig, and .ssh/config files
 
 set -e
 
@@ -135,6 +135,8 @@ validate_config_state() {
     local has_aws_work=$([ -f "$HOME/.aws/credentials_work" ] && echo "true" || echo "false")
     local has_git_personal=$([ -f "$HOME/.gitconfig.personal" ] && echo "true" || echo "false")
     local has_git_work=$([ -f "$HOME/.gitconfig.work" ] && echo "true" || echo "false")
+    local has_ssh_personal=$([ -f "$HOME/.ssh/config_personal" ] && echo "true" || echo "false")
+    local has_ssh_work=$([ -f "$HOME/.ssh/config_work" ] && echo "true" || echo "false")
 
     # Check for partial backup states (some personal files exist but not others)
     local personal_count=0
@@ -143,25 +145,29 @@ validate_config_state() {
     [[ "$has_npmrc_personal" == "true" ]] && ((personal_count++))
     [[ "$has_aws_personal" == "true" ]] && ((personal_count++))
     [[ "$has_git_personal" == "true" ]] && ((personal_count++))
+    [[ "$has_ssh_personal" == "true" ]] && ((personal_count++))
 
     [[ "$has_npmrc_work" == "true" ]] && ((work_count++))
     [[ "$has_aws_work" == "true" ]] && ((work_count++))
     [[ "$has_git_work" == "true" ]] && ((work_count++))
+    [[ "$has_ssh_work" == "true" ]] && ((work_count++))
 
     # Mixed personal state check
-    if [[ $personal_count -gt 0 && $personal_count -lt 3 ]]; then
+    if [[ $personal_count -gt 0 && $personal_count -lt 4 ]]; then
         errors+=("MIXED PERSONAL STATE: Only some personal backup files exist.")
         [[ "$has_npmrc_personal" == "false" ]] && errors+=("  Missing: ~/.npmrc.personal")
         [[ "$has_aws_personal" == "false" ]] && errors+=("  Missing: ~/.aws/credentials_personal")
         [[ "$has_git_personal" == "false" ]] && errors+=("  Missing: ~/.gitconfig.personal")
+        [[ "$has_ssh_personal" == "false" ]] && errors+=("  Missing: ~/.ssh/config_personal")
     fi
 
     # Mixed work state check
-    if [[ $work_count -gt 0 && $work_count -lt 3 ]]; then
+    if [[ $work_count -gt 0 && $work_count -lt 4 ]]; then
         errors+=("MIXED WORK STATE: Only some work backup files exist.")
         [[ "$has_npmrc_work" == "false" ]] && errors+=("  Missing: ~/.npmrc.work")
         [[ "$has_aws_work" == "false" ]] && errors+=("  Missing: ~/.aws/credentials_work")
         [[ "$has_git_work" == "false" ]] && errors+=("  Missing: ~/.gitconfig.work")
+        [[ "$has_ssh_work" == "false" ]] && errors+=("  Missing: ~/.ssh/config_work")
     fi
 
     # Check for missing active config files
@@ -169,6 +175,7 @@ validate_config_state() {
     [[ ! -f "$HOME/.npmrc" ]] && missing_active+=("~/.npmrc")
     [[ ! -f "$HOME/.aws/credentials" ]] && missing_active+=("~/.aws/credentials")
     [[ ! -f "$HOME/.gitconfig" ]] && missing_active+=("~/.gitconfig")
+    [[ ! -f "$HOME/.ssh/config" ]] && missing_active+=("~/.ssh/config")
 
     if [[ ${#missing_active[@]} -gt 0 ]]; then
         warnings+=("Missing active configuration files: ${missing_active[*]}")
@@ -215,6 +222,8 @@ reset_config() {
     echo "  - ~/.aws/credentials_work"
     echo "  - ~/.gitconfig.personal"
     echo "  - ~/.gitconfig.work"
+    echo "  - ~/.ssh/config_personal"
+    echo "  - ~/.ssh/config_work"
     echo ""
     echo "Your active configuration files will be preserved."
     echo ""
@@ -233,6 +242,8 @@ reset_config() {
     [[ -f "$HOME/.aws/credentials_work" ]] && rm -f "$HOME/.aws/credentials_work" && print_status "Removed ~/.aws/credentials_work"
     [[ -f "$HOME/.gitconfig.personal" ]] && rm -f "$HOME/.gitconfig.personal" && print_status "Removed ~/.gitconfig.personal"
     [[ -f "$HOME/.gitconfig.work" ]] && rm -f "$HOME/.gitconfig.work" && print_status "Removed ~/.gitconfig.work"
+    [[ -f "$HOME/.ssh/config_personal" ]] && rm -f "$HOME/.ssh/config_personal" && print_status "Removed ~/.ssh/config_personal"
+    [[ -f "$HOME/.ssh/config_work" ]] && rm -f "$HOME/.ssh/config_work" && print_status "Removed ~/.ssh/config_work"
 
     # Reset environment variable to PERSONAL as default
     export DEV_CONFIG_STATE="PERSONAL"
@@ -271,6 +282,12 @@ apply_configuration() {
             print_warning "No .gitconfig.work file found"
         fi
 
+        if [[ -f "$HOME/.ssh/config_work" ]]; then
+            safe_copy "$HOME/.ssh/config_work" "$HOME/.ssh/config" "file"
+        else
+            print_warning "No .ssh/config_work file found"
+        fi
+
         print_success "Applied WORK configuration successfully!"
 
     elif [[ "$current_state" == "PERSONAL" ]]; then
@@ -291,6 +308,12 @@ apply_configuration() {
             safe_copy "$HOME/.gitconfig.personal" "$HOME/.gitconfig" "file"
         else
             print_warning "No .gitconfig.personal file found"
+        fi
+
+        if [[ -f "$HOME/.ssh/config_personal" ]]; then
+            safe_copy "$HOME/.ssh/config_personal" "$HOME/.ssh/config" "file"
+        else
+            print_warning "No .ssh/config_personal file found"
         fi
 
         print_success "Applied PERSONAL configuration successfully!"
@@ -320,6 +343,10 @@ show_status() {
     echo "  ~/.gitconfig: $([ -f "$HOME/.gitconfig" ] && echo "EXISTS" || echo "MISSING")"
     echo "  ~/.gitconfig.personal: $([ -f "$HOME/.gitconfig.personal" ] && echo "EXISTS" || echo "MISSING")"
     echo "  ~/.gitconfig.work: $([ -f "$HOME/.gitconfig.work" ] && echo "EXISTS" || echo "MISSING")"
+    echo ""
+    echo "  ~/.ssh/config: $([ -f "$HOME/.ssh/config" ] && echo "EXISTS" || echo "MISSING")"
+    echo "  ~/.ssh/config_personal: $([ -f "$HOME/.ssh/config_personal" ] && echo "EXISTS" || echo "MISSING")"
+    echo "  ~/.ssh/config_work: $([ -f "$HOME/.ssh/config_work" ] && echo "EXISTS" || echo "MISSING")"
 
     echo ""
     print_status "Running validation check..."
@@ -378,7 +405,7 @@ case "${1:-}" in
         echo ""
         echo "If no command is provided, the script will auto-toggle."
         echo ""
-        echo "This script manages .npmrc, .aws/credentials, and .gitconfig files"
+        echo "This script manages .npmrc, .aws/credentials, .gitconfig, and .ssh/config files"
         echo "by switching between work and personal versions."
         echo ""
         echo "The script automatically toggles DEV_CONFIG_STATE on every run"
