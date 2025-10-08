@@ -1,17 +1,13 @@
 import { Container, Row, Col, Card, Button } from 'react-bootstrap';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/SupabaseAuthContext';
 import { useNavigate } from 'react-router';
 
 export default function Home() {
-  const { isAuthenticated, signIn, isLoading } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
 
-  const handleSignIn = async () => {
-    try {
-      await signIn();
-    } catch (error) {
-      console.error('Sign in failed:', error);
-    }
+  const handleSignIn = () => {
+    navigate('/login');
   };
 
   if (isAuthenticated) {

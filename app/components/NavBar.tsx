@@ -1,6 +1,6 @@
 import { Container, Nav, Navbar, Button, NavDropdown } from 'react-bootstrap';
 import { Link, useLocation } from 'react-router';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/SupabaseAuthContext';
 
 export function NavBar() {
   const location = useLocation();
@@ -14,22 +14,13 @@ export function NavBar() {
     }
   };
 
-  const handleSignIn = async () => {
-    try {
-      await signIn();
-    } catch (error) {
-      console.error('Sign in failed:', error);
-    }
+  const handleSignIn = () => {
+    window.location.href = '/login';
   };
 
   const getUserDisplayName = () => {
     if (!user) return '';
-    try {
-      // In Amplify v6, user attributes need to be fetched separately
-      return user.username || 'User';
-    } catch {
-      return user?.username || 'User';
-    }
+    return user.email || 'User';
   };
 
   return (

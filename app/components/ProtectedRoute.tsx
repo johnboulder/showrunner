@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/SupabaseAuthContext';
 import LoginPage from '../components/LoginPage';
 import { Container, Spinner } from 'react-bootstrap';
 

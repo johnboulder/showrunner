@@ -1,14 +1,13 @@
-import type { Route } from './+types/profile';
-import type { AppPage } from './route';
+import type { MetaFunction } from 'react-router';
 import { ProtectedRoute } from '../components/ProtectedRoute';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/SupabaseAuthContext';
 import { configurationService, type Configuration } from '../services/configurationService';
 import { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Button, Form, Alert, Spinner } from 'react-bootstrap';
 
-export function meta({}: Route.MetaArgs) {
+export const meta: MetaFunction = () => {
   return [{ title: 'Profile - Showrunner' }, { name: 'description', content: 'User profile page' }];
-}
+};
 
 function Profile() {
   const { user, getUserId } = useAuth();
@@ -73,12 +72,10 @@ function Profile() {
 
   const getUserInfo = () => {
     if (!user) return {};
-    // In Amplify v6, user attributes need to be fetched separately
-    // For now, we'll just show the basic user info we have
     return {
-      email: user.username, // username is typically the email in Cognito
-      username: user.username,
-      userId: user.userId,
+      email: user.email,
+      username: user.email,
+      userId: user.id,
     };
   };
 
@@ -201,12 +198,6 @@ function Profile() {
   );
 }
 
-export const profilePage: AppPage = {
-  path: '/profile',
-  name: 'Profile',
-  pageRoot: <Profile />,
-  description: 'User profile page',
-  showInNav: true,
-};
+
 
 export default Profile;

@@ -4,3 +4,10 @@
 # React Router
 /.react-router/
 /build/
+
+# Environment variables (contains sensitive API keys)
+.env.local
+.env.*.local
+.env.development.local
+.env.test.local
+.env.production.local
