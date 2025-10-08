@@ -15,7 +15,7 @@ export const SupabaseLoginPage: React.FC = () => {
 
   // Redirect if already authenticated
   if (isAuthenticated) {
-    return <Navigate to="/profile" replace />;
+    return <Navigate to="/shows" replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
