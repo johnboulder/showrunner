@@ -3,12 +3,18 @@ import { useAuth } from '../contexts/SupabaseAuthContext';
 import { useNavigate } from 'react-router';
 
 export default function Home() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, isRecoverySession } = useAuth();
   const navigate = useNavigate();
 
   const handleSignIn = () => {
     navigate('/login');
   };
+
+  // If user has a recovery session, redirect to password reset
+  if (isRecoverySession) {
+    navigate('/auth/reset-password?recovery=true');
+    return null;
+  }
 
   if (isAuthenticated) {
     return (

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Form, Button, Container, Row, Col, Card, Alert, Spinner } from 'react-bootstrap';
+import { Form, Button, Container, Row, Col, Card, Alert, Spinner, Modal } from 'react-bootstrap';
 import { useAuth } from '../contexts/SupabaseAuthContext';
 import { Navigate } from 'react-router';
 
@@ -10,8 +10,11 @@ export const SupabaseLoginPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [isResetting, setIsResetting] = useState(false);
 
-  const { signIn, signUp, isAuthenticated } = useAuth();
+  const { signIn, signUp, resetPassword, isAuthenticated } = useAuth();
 
   // Redirect if already authenticated
   if (isAuthenticated) {
@@ -44,6 +47,28 @@ export const SupabaseLoginPage: React.FC = () => {
       setError('An unexpected error occurred');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsResetting(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      const { error } = await resetPassword(resetEmail);
+      if (error) {
+        setError(error.message);
+      } else {
+        setSuccess('Password reset email sent! Check your inbox for instructions.');
+        setShowResetModal(false);
+        setResetEmail('');
+      }
+    } catch (err) {
+      setError('An unexpected error occurred');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -130,10 +155,77 @@ export const SupabaseLoginPage: React.FC = () => {
                   }
                 </Button>
               </div>
+
+              {!isSignUp && (
+                <div className="text-center mt-2">
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => setShowResetModal(true)}
+                    disabled={isLoading}
+                  >
+                    Forgot Password?
+                  </Button>
+                </div>
+              )}
             </Card.Body>
           </Card>
         </Col>
       </Row>
+
+      {/* Password Reset Modal */}
+      <Modal show={showResetModal} onHide={() => setShowResetModal(false)}>
+        <Modal.Header closeButton>
+          <Modal.Title>Reset Password</Modal.Title>
+        </Modal.Header>
+        <Form onSubmit={handleResetPassword}>
+          <Modal.Body>
+            <Form.Group className="mb-3">
+              <Form.Label>Email Address</Form.Label>
+              <Form.Control
+                type="email"
+                placeholder="Enter your email address"
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                required
+              />
+              <Form.Text className="text-muted">
+                We'll send you a link to reset your password.
+              </Form.Text>
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button
+              variant="secondary"
+              onClick={() => setShowResetModal(false)}
+              disabled={isResetting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={isResetting}
+            >
+              {isResetting ? (
+                <>
+                  <Spinner
+                    as="span"
+                    animation="border"
+                    size="sm"
+                    role="status"
+                    aria-hidden="true"
+                    className="me-2"
+                  />
+                  Sending...
+                </>
+              ) : (
+                'Send Reset Email'
+              )}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
     </Container>
   );
 };

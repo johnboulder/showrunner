@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = process.env.REACT_APP_SUPABASE_URL || 'http://localhost:3001'
-const supabaseAnonKey = process.env.REACT_APP_SUPABASE_ANON_KEY || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'http://localhost:3001'
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
@@ -36,6 +36,20 @@ export const authHelpers = {
   signOut: async () => {
     const { error } = await supabase.auth.signOut()
     return { error }
+  },
+
+  resetPassword: async (email: string) => {
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/verify`
+    })
+    return { data, error }
+  },
+
+  updatePassword: async (newPassword: string) => {
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword
+    })
+    return { data, error }
   },
 
   getCurrentUser: () => {
