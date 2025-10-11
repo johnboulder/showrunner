@@ -26,7 +26,11 @@
     "deploy:debug": "./scripts/debug-deployment.sh",
     "deploy:cleanup": "./scripts/cleanup-deployment.sh",
     "aws:login": "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin",
-    "validate:cloudformation": "aws cloudformation validate-template --template-body file://cloudformation/main.yaml && aws cloudformation validate-template --template-body file://cloudformation/vpc.yaml && aws cloudformation validate-template --template-body file://cloudformation/auth.yaml && aws cloudformation validate-template --template-body file://cloudformation/ecs.yaml"
+    "validate:cloudformation": "aws cloudformation validate-template --template-body file://cloudformation/main.yaml && aws cloudformation validate-template --template-body file://cloudformation/vpc.yaml && aws cloudformation validate-template --template-body file://cloudformation/auth.yaml && aws cloudformation validate-template --template-body file://cloudformation/ecs.yaml",
+    "spec:check": "specify check",
+    "spec:help": "specify --help",
+    "copilot:suggest": "gh copilot suggest",
+    "copilot:explain": "gh copilot explain"
   },
   "dependencies": {
     "@aws-amplify/auth": "^6.15.1",
