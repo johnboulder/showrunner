@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS public.user_roles (
     notes TEXT,
     
     -- Constraints to ensure data integrity
-    UNIQUE(user_id) WHERE is_active = true, -- Only one active role per user
     CHECK (assigned_by != user_id OR role = 'producer') -- Prevent self-assignment except default producer
 );
 
@@ -158,6 +157,10 @@ ON public.user_roles(user_id, role) WHERE is_active = true;
 
 CREATE INDEX IF NOT EXISTS idx_user_roles_role_active 
 ON public.user_roles(role) WHERE is_active = true;
+
+-- Ensure only one active role per user (partial unique index)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_unique_active
+ON public.user_roles(user_id) WHERE is_active = true;
 
 CREATE INDEX IF NOT EXISTS idx_role_audit_log_user_id 
 ON public.role_audit_log(user_id);

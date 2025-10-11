@@ -1,10 +1,10 @@
 <!--
 Sync Impact Report:
-Version: 1.0.0 → 1.1.0
-Modified principles: Added VI. Cost-Efficient Architecture
-Added sections: Cost-Efficient Architecture principle
-Templates requiring updates: ✅ Plan template updated, ✅ Tasks template compatible
-Follow-up TODOs: None
+Version: 1.1.0 → 1.2.0
+Modified principles: Added VII. Test-Driven Development
+Added sections: TDD principle with 100% coverage requirement
+Templates requiring updates: ✅ Plan template needs TDD section, ✅ Tasks template needs test tasks
+Follow-up TODOs: Update development workflow to mandate TDD, enhance testing requirements
 -->
 
 # Showrunner Constitution
@@ -41,6 +41,11 @@ Technology choices must prioritize cost-effectiveness and scalability within bud
 
 **Rationale**: Entertainment professionals often work with tight budgets. The platform must remain affordable to operate while scaling efficiently with user growth.
 
+### VII. Test-Driven Development
+All features must be developed using test-driven development (TDD) methodology. Write tests first, then implement functionality to satisfy the tests. Maintain 100% unit test coverage where technically feasible. Integration tests are mandatory for authentication flows, real-time features, and critical user workflows. Tests serve as living documentation and regression prevention.
+
+**Rationale**: Entertainment professionals depend on reliable software for time-sensitive productions. Comprehensive testing ensures features work as specified and prevents regressions that could disrupt live shows or events.
+
 ## Technology Standards
 
 ### Stack Consistency
@@ -70,20 +75,28 @@ Technology choices must prioritize cost-effectiveness and scalability within bud
 - TypeScript strict mode must pass without errors or warnings
 - ESLint rules must pass without violations  
 - All components must have proper accessibility attributes (ARIA labels, semantic HTML)
-- Authentication flows must have comprehensive test coverage
+- **Test coverage must be 100% for unit tests where technically feasible**
+- **Tests must be written before implementation (TDD methodology)**
+- Authentication flows must have comprehensive integration test coverage
 - Real-time features require integration tests with Supabase
+- Critical user workflows must have end-to-end test coverage
 - Bundle size analysis must show no significant increases without justification
 - New dependencies must be evaluated for cost impact and necessity
+- **All tests must pass before code review and merge**
 
 ### Feature Development Process
 1. Specification created using `/speckit.specify` command
 2. Implementation plan created using `/speckit.plan` command with cost impact assessment
-3. Tasks broken down using `/speckit.tasks` command
-4. Implementation follows mobile-first responsive design
-5. Authentication integration tested on all new routes
-6. Real-time synchronization verified if applicable
-7. Cost efficiency validated (bundle size, API usage, resource consumption)
-8. Supabase free tier limits monitored and optimized
+3. Tasks broken down using `/speckit.tasks` command with explicit test requirements
+4. **Unit tests written first following TDD methodology**
+5. **Integration tests designed for critical workflows**
+6. Implementation follows mobile-first responsive design
+7. **All tests pass before feature completion**
+8. Authentication integration tested on all new routes
+9. Real-time synchronization verified if applicable
+10. Cost efficiency validated (bundle size, API usage, resource consumption)
+11. Supabase free tier limits monitored and optimized
+12. **Test coverage verified at 100% for new code**
 
 ## Governance
 
@@ -97,4 +110,4 @@ Amendments require:
 
 Complexity must be justified against user value. When in doubt, prioritize simplicity and user experience over technical elegance.
 
-**Version**: 1.1.0 | **Ratified**: 2025-10-10 | **Last Amended**: 2025-10-10
+**Version**: 1.2.0 | **Ratified**: 2025-10-10 | **Last Amended**: 2025-10-11

@@ -139,21 +139,17 @@ class RoleCache {
 const roleCache = new RoleCache();
 
 export class RoleService {
+  private supabaseClient: any;
+
+  constructor(supabaseClient: any = supabase) {
+    this.supabaseClient = supabaseClient;
+  }
+
   // Get current role for a user
   async getUserRole(userId?: string): Promise<Role> {
     const targetUserId = userId || (await this.getCurrentUserId());
     if (!targetUserId) {
       return 'producer'; // Default role
-    }
-
-    // TEMPORARY: Override for stocklett@gmail.com until database is connected
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email === 'stocklett@gmail.com') {
-        return 'admin';
-      }
-    } catch (error) {
-      console.log('Could not fetch current user for temp admin override');
     }
 
     // Check cache first
@@ -163,7 +159,7 @@ export class RoleService {
     }
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('user_roles')
         .select('role')
         .eq('user_id', targetUserId)
@@ -209,13 +205,13 @@ export class RoleService {
 
     try {
       // First, deactivate any existing roles
-      await supabase
+      await this.supabaseClient
         .from('user_roles')
         .update({ is_active: false })
         .eq('user_id', userId);
 
       // Then assign new role
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('user_roles')
         .insert({
           user_id: userId,
@@ -284,7 +280,7 @@ export class RoleService {
 
     // Check if user owns the show
     try {
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('shows')
         .select('user_id')
         .eq('id', showId)
@@ -356,7 +352,7 @@ export class RoleService {
     }
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('role_audit_log')
         .select('*')
         .eq('user_id', userId)
@@ -389,7 +385,7 @@ export class RoleService {
   // Private helper methods
   private async getCurrentUserId(): Promise<string | null> {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await this.supabaseClient.auth.getUser();
       return user?.id || null;
     } catch {
       return null;
@@ -411,7 +407,7 @@ export class RoleService {
 
   // Subscribe to role changes for real-time updates
   subscribeToRoleChanges(userId: string, callback: (newRole: Role) => void) {
-    return supabase
+    return this.supabaseClient
       .channel('role_changes')
       .on(
         'postgres_changes',
@@ -421,7 +417,7 @@ export class RoleService {
           table: 'user_roles',
           filter: `user_id=eq.${userId}`
         },
-        (payload) => {
+        (payload: any) => {
           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
             if (payload.new.is_active) {
               const newRole = payload.new.role as Role;
@@ -433,6 +429,8 @@ export class RoleService {
       )
       .subscribe();
   }
+
+
 }
 
 // Export singleton instance
