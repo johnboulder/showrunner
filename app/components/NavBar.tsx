@@ -1,10 +1,12 @@
-import { Container, Nav, Navbar, Button, NavDropdown } from 'react-bootstrap';
+import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootstrap';
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../contexts/SupabaseAuthContext';
+import { useRole, PERMISSIONS } from '../contexts/RoleContext';
 
 export function NavBar() {
   const location = useLocation();
   const { user, isAuthenticated, signIn, signOut, isLoading } = useAuth();
+  const { role, hasPermission, isAdmin, isModerator } = useRole();
 
   const handleSignOut = async () => {
     try {
@@ -21,6 +23,20 @@ export function NavBar() {
   const getUserDisplayName = () => {
     if (!user) return '';
     return user.email || 'User';
+  };
+
+  const getRoleVariant = () => {
+    switch (role) {
+      case 'admin': return 'danger';
+      case 'moderator': return 'warning';
+      case 'producer': return 'primary';
+      case 'performer': return 'success';
+      default: return 'secondary';
+    }
+  };
+
+  const getRoleDisplayName = () => {
+    return role.charAt(0).toUpperCase() + role.slice(1);
   };
 
   return (
@@ -42,20 +58,75 @@ export function NavBar() {
               <Nav.Link as={Link} to="/contacts" active={location.pathname === '/contacts'}>
                 Contacts
               </Nav.Link>
+              
+              {/* Role-based navigation items */}
+              {hasPermission(PERMISSIONS.PERFORMER_PROFILES_VIEW) && (
+                <Nav.Link as={Link} to="/performers" active={location.pathname === '/performers'}>
+                  Performers
+                </Nav.Link>
+              )}
+              
+              {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
+                <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'}>
+                  User Management
+                </Nav.Link>
+              )}
+              
               <Nav.Link as={Link} to="/profile" active={location.pathname === '/profile'}>
                 Profile
+              </Nav.Link>
+              
+              {/* Temporary demo link */}
+              <Nav.Link as={Link} to="/role-demo" active={location.pathname === '/role-demo'}>
+                Role Demo
               </Nav.Link>
             </Nav>
           )}
           <Nav className="ms-auto">
             {isAuthenticated ? (
-              <NavDropdown title={getUserDisplayName()} id="user-dropdown">
-                <NavDropdown.Item as={Link} to="/profile">
-                  Profile Settings
-                </NavDropdown.Item>
-                <NavDropdown.Divider />
-                <NavDropdown.Item onClick={handleSignOut}>Sign Out</NavDropdown.Item>
-              </NavDropdown>
+              <>
+                {/* Role badge */}
+                <Nav className="me-3 align-items-center">
+                  <Badge bg={getRoleVariant()} className="me-2">
+                    {getRoleDisplayName()}
+                  </Badge>
+                </Nav>
+                
+                <NavDropdown title={getUserDisplayName()} id="user-dropdown">
+                  <NavDropdown.Item as={Link} to="/profile">
+                    Profile Settings
+                  </NavDropdown.Item>
+                  
+                  {/* Admin-only dropdown items */}
+                  {(isAdmin || isModerator) && (
+                    <>
+                      <NavDropdown.Divider />
+                      <NavDropdown.Header>Administration</NavDropdown.Header>
+                      
+                      {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
+                        <NavDropdown.Item as={Link} to="/admin/users">
+                          User Management
+                        </NavDropdown.Item>
+                      )}
+                      
+                      {hasPermission(PERMISSIONS.SHOW_MANAGE_ALL) && (
+                        <NavDropdown.Item as={Link} to="/admin/shows">
+                          All Shows Management
+                        </NavDropdown.Item>
+                      )}
+                      
+                      {hasPermission(PERMISSIONS.PERFORMER_PROFILES_MANAGE) && (
+                        <NavDropdown.Item as={Link} to="/admin/performers">
+                          Performer Management
+                        </NavDropdown.Item>
+                      )}
+                    </>
+                  )}
+                  
+                  <NavDropdown.Divider />
+                  <NavDropdown.Item onClick={handleSignOut}>Sign Out</NavDropdown.Item>
+                </NavDropdown>
+              </>
             ) : (
               <Button variant="outline-light" onClick={handleSignIn} disabled={isLoading}>
                 {isLoading ? 'Signing in...' : 'Sign In'}

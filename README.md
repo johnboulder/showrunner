@@ -82,6 +82,52 @@ Make sure to deploy the output of `npm run build`
 
 This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
 
+## Spec-Driven Development
+
+This project is set up with [GitHub's Spec Kit](https://github.com/github/spec-kit) for spec-driven development, with GitHub Copilot CLI integration for enhanced AI assistance. The spec-kit helps you create structured specifications, implementation plans, and maintain consistency across your project.
+
+### Available Spec-Kit Commands
+
+Use these commands in your AI assistant (Claude, etc.) to follow a structured development approach:
+
+- ✅ `/speckit.constitution` - Establish project principles and governance (COMPLETED v1.1.0)
+- `/speckit.specify` - Create detailed project specifications  
+- `/speckit.plan` - Generate implementation plans from specs
+- `/speckit.tasks` - Break down plans into actionable tasks
+- `/speckit.implement` - Execute implementation with guidance
+
+### Optional Enhancement Commands
+
+- `/speckit.clarify` - Ask structured questions to clarify ambiguous requirements
+- `/speckit.analyze` - Generate consistency reports across artifacts
+- `/speckit.checklist` - Create quality validation checklists
+
+### Spec-Kit Management
+
+```bash
+# Check spec-kit tool installation
+npm run spec:check
+
+# Get help with spec-kit commands
+npm run spec:help
+```
+
+### GitHub Copilot Integration
+
+```bash
+# Get AI-powered command suggestions
+npm run copilot:suggest "deploy to production"
+
+# Get explanations for complex commands
+npm run copilot:explain "docker build -t my-app ."
+
+# Use directly
+gh copilot suggest "create a React component"
+gh copilot explain "npm run build"
+```
+
+The spec-kit configuration is stored in `.specify/` and AI assistant integration is in `.claude/`. The `.claude/` directory is gitignored to prevent accidental credential leakage.
+
 ---
 
 Built with ❤️ using React Router.
