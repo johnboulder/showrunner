@@ -1,0 +1,737 @@
+// NavBar Component Tests - Following TDD Constitutional Requirement
+// Tests written first, implementation follows
+
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { NavBar } from '../NavBar';
+import type { Role, Permission } from '../../contexts/RoleContext';
+
+// Mock the contexts before importing
+const mockAuth = {
+  isAuthenticated: false,
+  isLoading: false,
+  user: null as any,
+  signIn: jest.fn(),
+  signOut: jest.fn(),
+  isRecoverySession: false,
+  resetPassword: jest.fn(),
+  updatePassword: jest.fn(),
+  getToken: jest.fn(),
+  getUserId: jest.fn(),
+  completePasswordRecovery: jest.fn()
+};
+
+const mockRole = {
+  role: 'producer' as Role,
+  isLoading: false,
+  hasRole: jest.fn(),
+  hasRoleOrHigher: jest.fn(),
+  hasPermission: jest.fn(),
+  checkPermissionAsync: jest.fn(),
+  assignRole: jest.fn(),
+  removeRole: jest.fn(),
+  isAdmin: false,
+  isModerator: false,
+  isProducer: true,
+  isPerformer: false
+};
+
+// Mock the hooks
+jest.mock('../../contexts/SupabaseAuthContext', () => ({
+  useAuth: () => mockAuth
+}));
+
+jest.mock('../../contexts/RoleContext', () => ({
+  useRole: () => mockRole,
+  PERMISSIONS: {
+    PERFORMER_PROFILES_VIEW: { resource: 'performer-profiles', action: 'view' },
+    USER_MANAGEMENT: { resource: 'users', action: 'manage' },
+    SHOW_MANAGE_ALL: { resource: 'shows', action: 'manage', scope: 'all' },
+    PERFORMER_PROFILES_MANAGE: { resource: 'performer-profiles', action: 'manage' }
+  }
+}));
+
+// Mock console.error for sign out error testing
+const originalConsoleError = console.error;
+const mockConsoleError = jest.fn();
+console.error = mockConsoleError;
+
+// Mock window.location for sign in redirect
+const mockLocationAssign = jest.fn();
+delete (window as any).location;
+window.location = { ...window.location, href: '' } as any;
+
+Object.defineProperty(window.location, 'href', {
+  set: mockLocationAssign,
+  get: () => '/',
+  configurable: true
+});
+
+// Test wrapper with router and different initial paths
+const TestWrapper: React.FC<{ children: React.ReactNode; initialPath?: string }> = ({ 
+  children, 
+  initialPath = '/' 
+}) => (
+  <MemoryRouter initialEntries={[initialPath]}>
+    {children}
+  </MemoryRouter>
+);
+
+describe('NavBar Component', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockConsoleError.mockClear();
+    
+    // Reset mock defaults
+    mockAuth.isAuthenticated = false;
+    mockAuth.isLoading = false;
+    mockAuth.user = null;
+    mockAuth.signOut.mockResolvedValue(undefined);
+    
+    mockRole.role = 'producer';
+    mockRole.isLoading = false;
+    mockRole.hasPermission.mockReturnValue(false);
+    mockRole.isAdmin = false;
+    mockRole.isModerator = false;
+    mockRole.isProducer = true;
+    mockRole.isPerformer = false;
+  });
+
+  afterAll(() => {
+    console.error = originalConsoleError;
+  });
+
+  describe('Basic Rendering', () => {
+    it('should render navbar with brand', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByText('Showrunner')).toBeInTheDocument();
+      expect(screen.getByRole('navigation')).toBeInTheDocument();
+    });
+
+    it('should render responsive navbar toggle', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('button', { name: /toggle navigation/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('Authentication States', () => {
+    describe('Unauthenticated State', () => {
+      beforeEach(() => {
+        mockAuth.isAuthenticated = false;
+      });
+
+      it('should show sign in button when not authenticated', () => {
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+        expect(screen.queryByText('Shows')).not.toBeInTheDocument();
+      });
+
+      it('should show loading state on sign in button', () => {
+        mockAuth.isLoading = true;
+
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        const signInButton = screen.getByRole('button', { name: 'Signing in...' });
+        expect(signInButton).toBeInTheDocument();
+        expect(signInButton).toBeDisabled();
+      });
+
+      it('should redirect to login when sign in clicked', async () => {
+        const user = userEvent.setup();
+
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        await user.click(screen.getByRole('button', { name: 'Sign In' }));
+        
+        expect(mockLocationAssign).toHaveBeenCalledWith('/login');
+      });
+
+      it('should link brand to home page when not authenticated', () => {
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        const brandLink = screen.getByRole('link', { name: 'Showrunner' });
+        expect(brandLink).toHaveAttribute('href', '/');
+      });
+    });
+
+    describe('Authenticated State', () => {
+      beforeEach(() => {
+        mockAuth.isAuthenticated = true;
+        mockAuth.user = {
+          id: 'user-123',
+          email: 'test@example.com',
+          user_metadata: { name: 'Test User' }
+        };
+      });
+
+      it('should show navigation links when authenticated', () => {
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        expect(screen.getByRole('link', { name: 'Shows' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Schedule' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Contacts' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Profile' })).toBeInTheDocument();
+      });
+
+      it('should show user dropdown when authenticated', () => {
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        expect(screen.getByRole('button', { name: 'test@example.com' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
+      });
+
+      it('should link brand to shows page when authenticated', () => {
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        const brandLink = screen.getByRole('link', { name: 'Showrunner' });
+        expect(brandLink).toHaveAttribute('href', '/shows');
+      });
+
+      it('should handle user with no email gracefully', () => {
+        mockAuth.user = {
+          id: 'user-123',
+          email: null,
+          user_metadata: {}
+        };
+
+        render(
+          <TestWrapper>
+            <NavBar />
+          </TestWrapper>
+        );
+
+        expect(screen.getByRole('button', { name: 'User' })).toBeInTheDocument();
+      });
+    });
+  });
+
+  describe('Role-Based Navigation', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should show performer link when user has performer view permission', () => {
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'performer-profiles' && permission.action === 'view'
+      );
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('link', { name: 'Performers' })).toBeInTheDocument();
+    });
+
+    it('should show user management link when user has user management permission', () => {
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'users' && permission.action === 'manage'
+      );
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('link', { name: 'User Management' })).toBeInTheDocument();
+    });
+
+    it('should hide role-restricted links when user lacks permissions', () => {
+      mockRole.hasPermission.mockReturnValue(false);
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.queryByRole('link', { name: 'Performers' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'User Management' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Role Badge Display', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should display admin role badge with correct styling', () => {
+      mockRole.role = 'admin';
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const badge = screen.getByText('Admin');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveClass('bg-danger');
+    });
+
+    it('should display moderator role badge with correct styling', () => {
+      mockRole.role = 'moderator';
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const badge = screen.getByText('Moderator');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveClass('bg-warning');
+    });
+
+    it('should display producer role badge with correct styling', () => {
+      mockRole.role = 'producer';
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const badge = screen.getByText('Producer');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveClass('bg-primary');
+    });
+
+    it('should display performer role badge with correct styling', () => {
+      mockRole.role = 'performer';
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const badge = screen.getByText('Performer');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveClass('bg-success');
+    });
+
+    it('should display unknown role with secondary styling', () => {
+      mockRole.role = 'unknown' as Role;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const badge = screen.getByText('Unknown');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveClass('bg-secondary');
+    });
+  });
+
+  describe('User Dropdown Menu', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'admin@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should show profile settings in dropdown', async () => {
+      const user = userEvent.setup();
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
+      
+      expect(screen.getByRole('link', { name: 'Profile Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign Out' })).toBeInTheDocument();
+    });
+
+    it('should show admin section for admin users', async () => {
+      const user = userEvent.setup();
+      mockRole.isAdmin = true;
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'users' && permission.action === 'manage'
+      );
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
+      
+      expect(screen.getByText('Administration')).toBeInTheDocument();
+      const userMgmtLinks = screen.getAllByRole('link', { name: 'User Management' });
+      expect(userMgmtLinks).toHaveLength(2); // One in nav, one in dropdown
+    });
+
+    it('should show admin section for moderator users', async () => {
+      const user = userEvent.setup();
+      mockRole.isModerator = true;
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'shows' && permission.action === 'manage' && permission.scope === 'all'
+      );
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
+      
+      expect(screen.getByText('Administration')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'All Shows Management' })).toBeInTheDocument();
+    });
+
+    it('should hide admin section for regular users', async () => {
+      const user = userEvent.setup();
+      mockRole.isAdmin = false;
+      mockRole.isModerator = false;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
+      
+      expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+    });
+
+    it('should show performer management for users with permission', async () => {
+      const user = userEvent.setup();
+      mockRole.isAdmin = true;
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'performer-profiles' && permission.action === 'manage'
+      );
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
+      
+      expect(screen.getByRole('link', { name: 'Performer Management' })).toBeInTheDocument();
+    });
+  });
+
+  describe('Sign Out Functionality', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should call signOut when sign out clicked', async () => {
+      const user = userEvent.setup();
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'test@example.com' }));
+      await user.click(screen.getByRole('button', { name: 'Sign Out' }));
+
+      expect(mockAuth.signOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('should handle sign out errors gracefully', async () => {
+      const user = userEvent.setup();
+      const signOutError = new Error('Sign out failed');
+      mockAuth.signOut.mockRejectedValue(signOutError);
+
+      // Temporarily override the global console error to capture the specific call
+      const originalGlobalError = console.error;
+      const localMockError = jest.fn();
+      console.error = localMockError;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'test@example.com' }));
+      await user.click(screen.getByRole('button', { name: 'Sign Out' }));
+
+      await waitFor(() => {
+        expect(localMockError).toHaveBeenCalledWith('Sign out failed:', signOutError);
+      });
+
+      // Restore the original console.error
+      console.error = originalGlobalError;
+    });
+  });
+
+  describe('Active Navigation States', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should mark shows nav link as active on shows page', () => {
+      render(
+        <TestWrapper initialPath="/shows">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const showsLink = screen.getByRole('link', { name: 'Shows' });
+      expect(showsLink).toHaveClass('active');
+    });
+
+    it('should mark schedule nav link as active on schedule page', () => {
+      render(
+        <TestWrapper initialPath="/schedule">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const scheduleLink = screen.getByRole('link', { name: 'Schedule' });
+      expect(scheduleLink).toHaveClass('active');
+    });
+
+    it('should mark contacts nav link as active on contacts page', () => {
+      render(
+        <TestWrapper initialPath="/contacts">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const contactsLink = screen.getByRole('link', { name: 'Contacts' });
+      expect(contactsLink).toHaveClass('active');
+    });
+
+    it('should mark profile nav link as active on profile page', () => {
+      render(
+        <TestWrapper initialPath="/profile">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const profileLink = screen.getByRole('link', { name: 'Profile' });
+      expect(profileLink).toHaveClass('active');
+    });
+
+    it('should mark performers nav link as active when visible and on performers page', () => {
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'performer-profiles' && permission.action === 'view'
+      );
+
+      render(
+        <TestWrapper initialPath="/performers">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const performersLink = screen.getByRole('link', { name: 'Performers' });
+      expect(performersLink).toHaveClass('active');
+    });
+
+    it('should mark user management nav link as active when visible and on admin users page', () => {
+      mockRole.hasPermission.mockImplementation((permission: Permission) => 
+        permission.resource === 'users' && permission.action === 'manage'
+      );
+
+      render(
+        <TestWrapper initialPath="/admin/users">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const userMgmtLink = screen.getByRole('link', { name: 'User Management' });
+      expect(userMgmtLink).toHaveClass('active');
+    });
+
+    it('should not mark any nav links as active on unknown page', () => {
+      render(
+        <TestWrapper initialPath="/unknown">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('link', { name: 'Shows' })).not.toHaveClass('active');
+      expect(screen.getByRole('link', { name: 'Schedule' })).not.toHaveClass('active');
+      expect(screen.getByRole('link', { name: 'Contacts' })).not.toHaveClass('active');
+      expect(screen.getByRole('link', { name: 'Profile' })).not.toHaveClass('active');
+    });
+  });
+
+  describe('Demo and Development Links', () => {
+    beforeEach(() => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: {}
+      };
+    });
+
+    it('should show role demo link', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('link', { name: 'Role Demo' })).toBeInTheDocument();
+    });
+
+    it('should mark role demo link as active on role demo page', () => {
+      render(
+        <TestWrapper initialPath="/role-demo">
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const roleDemoLink = screen.getByRole('link', { name: 'Role Demo' });
+      expect(roleDemoLink).toHaveClass('active');
+    });
+  });
+
+  describe('Responsive Behavior', () => {
+    it('should have proper Bootstrap classes for responsive behavior', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const navbar = screen.getByRole('navigation');
+      expect(navbar).toHaveClass('navbar', 'navbar-dark', 'navbar-expand-lg', 'bg-dark', 'mb-4');
+      
+      const toggleButton = screen.getByRole('button', { name: /toggle navigation/i });
+      expect(toggleButton).toHaveClass('navbar-toggler');
+    });
+
+    it('should have collapsible navigation content', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const collapse = screen.getByRole('navigation').querySelector('.navbar-collapse');
+      expect(collapse).toBeInTheDocument();
+      expect(collapse).toHaveAttribute('id', 'basic-navbar-nav');
+    });
+  });
+
+  describe('Edge Cases and Accessibility', () => {
+    it('should handle missing user object gracefully', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = null;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      // The dropdown button exists but with empty text when user is null
+      const dropdown = screen.getByRole('button', { name: '' });
+      expect(dropdown).toBeInTheDocument();
+      expect(dropdown).toHaveAttribute('id', 'user-dropdown');
+    });
+
+    it('should have proper ARIA attributes', () => {
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const toggleButton = screen.getByRole('button', { name: /toggle navigation/i });
+      expect(toggleButton).toHaveAttribute('aria-controls', 'basic-navbar-nav');
+    });
+
+    it('should handle empty user metadata', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = {
+        id: 'user-123',
+        email: 'test@example.com',
+        user_metadata: null
+      };
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.getByRole('button', { name: 'test@example.com' })).toBeInTheDocument();
+    });
+  });
+});

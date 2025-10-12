@@ -1,8 +1,6 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { render, RenderOptions } from '@testing-library/react';
 import { jest } from '@jest/globals';
-import { AuthProvider } from '../../contexts/SupabaseAuthContext';
-import { RoleProvider } from '../../contexts/RoleContext';
 import type { Role } from '../../services/roleService';
 
 // Mock user data for testing
@@ -29,6 +27,57 @@ export const mockUsers = {
   }
 };
 
+// Mock Auth Context
+interface MockAuthContextType {
+  user: { id: string; email: string; role: Role } | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  isRecoverySession: boolean;
+  signIn: jest.Mock;
+  signOut: jest.Mock;
+  resetPassword: jest.Mock;
+  updatePassword: jest.Mock;
+  getToken: jest.Mock;
+  getUserId: jest.Mock;
+  completePasswordRecovery: jest.Mock;
+}
+
+const MockAuthContext = createContext<MockAuthContextType | undefined>(undefined);
+
+export const useMockAuth = () => {
+  const context = useContext(MockAuthContext);
+  if (!context) {
+    throw new Error('useMockAuth must be used within MockAuthProvider');
+  }
+  return context;
+};
+
+// Mock Role Context
+interface MockRoleContextType {
+  role: Role;
+  isLoading: boolean;
+  hasPermission: jest.Mock;
+  hasRole: jest.Mock;
+  hasRoleOrHigher: jest.Mock;
+  checkPermissionAsync: jest.Mock;
+  assignRole: jest.Mock;
+  removeRole: jest.Mock;
+  isAdmin: boolean;
+  isModerator: boolean;
+  isProducer: boolean;
+  isPerformer: boolean;
+}
+
+const MockRoleContext = createContext<MockRoleContextType | undefined>(undefined);
+
+export const useMockRole = () => {
+  const context = useContext(MockRoleContext);
+  if (!context) {
+    throw new Error('useMockRole must be used within MockRoleProvider');
+  }
+  return context;
+};
+
 // Custom render with providers
 interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialRole?: Role;
@@ -46,40 +95,43 @@ export const renderWithProviders = (
   }: CustomRenderOptions = {}
 ) => {
   // Mock the auth context value
-  const mockAuthValue = {
+  const mockAuthValue: MockAuthContextType = {
     user: isAuthenticated ? user : null,
     isAuthenticated,
     isLoading: false,
     isRecoverySession: false,
     signIn: jest.fn(),
     signOut: jest.fn(),
-    resetPassword: jest.fn()
+    resetPassword: jest.fn(),
+    updatePassword: jest.fn(),
+    getToken: jest.fn(),
+    getUserId: jest.fn(),
+    completePasswordRecovery: jest.fn()
   };
 
   // Mock the role context value  
-  const mockRoleValue = {
+  const mockRoleValue: MockRoleContextType = {
     role: initialRole,
     isLoading: false,
     hasPermission: jest.fn(() => true),
     hasRole: jest.fn(() => true),
     hasRoleOrHigher: jest.fn(() => true),
-    canAccessShow: jest.fn(() => Promise.resolve(true)),
-    canManageUser: jest.fn(() => Promise.resolve(true)),
+    checkPermissionAsync: jest.fn(() => Promise.resolve(true)),
     assignRole: jest.fn(() => Promise.resolve({ success: true })),
-    refreshRole: jest.fn(() => Promise.resolve()),
+    removeRole: jest.fn(() => Promise.resolve({ success: true })),
     isAdmin: initialRole === 'admin',
     isModerator: initialRole === 'moderator',
     isProducer: initialRole === 'producer', 
     isPerformer: initialRole === 'performer'
   };
 
-  // Create wrapper with providers
+  // Create wrapper with mock providers
   const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <AuthProvider value={mockAuthValue}>
-      <RoleProvider value={mockRoleValue}>
+    <MockAuthContext.Provider value={mockAuthValue}>
+      <MockRoleContext.Provider value={mockRoleValue}>
         {children}
-      </RoleProvider>
-    </AuthProvider>
+      </MockRoleContext.Provider>
+    </MockAuthContext.Provider>
   );
 
   return render(ui, { wrapper: Wrapper, ...renderOptions });
@@ -137,6 +189,16 @@ export const testPermissions = {
 
 // Async test helpers
 export const waitForAsyncUpdates = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Basic test to satisfy Jest (test utilities file must have at least one test)
+describe('Test Utils', () => {
+  it('should export test utilities', () => {
+    expect(mockUsers).toBeDefined();
+    expect(renderWithProviders).toBeDefined();
+    expect(setupRoleTest).toBeDefined();
+    expect(mockSupabaseResponse).toBeDefined();
+  });
+});
 
 export { render } from '@testing-library/react';
 export * from '@testing-library/react';

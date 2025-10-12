@@ -1,0 +1,392 @@
+import { supabase } from '../config/supabase';
+
+// Performer Profile Types
+export interface PerformerProfile {
+  id: string;
+  userId: string;
+  stageName?: string;
+  bio?: string;
+  specialties: string[];
+  experienceLevel: 'beginner' | 'intermediate' | 'professional' | 'expert';
+  hourlyRate?: number;
+  currency: string;
+  availabilityStatus: 'available' | 'busy' | 'unavailable';
+  profileImageUrl?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  location: {
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+  socialLinks: {
+    instagram?: string;
+    twitter?: string;
+    tiktok?: string;
+    website?: string;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+  
+  // Computed fields
+  averageRating?: number;
+  totalReviews?: number;
+  isVerified?: boolean;
+}
+
+export interface CreatePerformerProfile {
+  stageName: string;
+  bio?: string;
+  specialties: string[];
+  experienceLevel: 'beginner' | 'intermediate' | 'professional' | 'expert';
+  hourlyRate?: number;
+  currency?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  location?: {
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+  socialLinks?: {
+    instagram?: string;
+    twitter?: string;
+    tiktok?: string;
+    website?: string;
+  };
+}
+
+export interface PerformerSearchCriteria {
+  query?: string;
+  specialties?: string[];
+  experienceLevel?: ('beginner' | 'intermediate' | 'professional' | 'expert')[];
+  location?: {
+    city?: string;
+    state?: string;
+    country?: string;
+    radius?: number;
+  };
+  hourlyRate?: {
+    min?: number;
+    max?: number;
+    currency?: string;
+  };
+  rating?: {
+    min?: number;
+  };
+  availability?: {
+    startDate?: Date;
+    endDate?: Date;
+    status?: ('available' | 'busy' | 'maybe')[];
+  };
+  page?: number;
+  limit?: number;
+  sortBy?: 'rating' | 'hourlyRate' | 'experience' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface PerformerSearchResult {
+  performers: PerformerProfile[];
+  pagination: {
+    page: number;
+    limit: number;
+    totalCount: number;
+    totalPages: number;
+  };
+  filters: {
+    appliedFilters: PerformerSearchCriteria;
+    availableSpecialties: string[];
+    priceRange: { min: number; max: number; currency: string };
+  };
+}
+
+class PerformerService {
+  // Get performer profile by user ID
+  async getPerformerProfile(userId: string): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      const { data, error } = await supabase
+        .from('performer_profiles')
+        .select('*')
+        .eq('user_id', userId)
+        .single();
+
+      if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
+        return { data: null, error };
+      }
+
+      if (!data) {
+        return { data: null, error: null };
+      }
+
+      // Transform database format to interface format
+      const profile: PerformerProfile = {
+        id: data.id,
+        userId: data.user_id,
+        stageName: data.stage_name,
+        bio: data.bio,
+        specialties: data.specialties || [],
+        experienceLevel: data.experience_level,
+        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
+        currency: data.currency,
+        availabilityStatus: data.availability_status,
+        profileImageUrl: data.profile_image_url,
+        contactPhone: data.contact_phone,
+        contactEmail: data.contact_email,
+        location: {
+          city: data.location_city,
+          state: data.location_state,
+          country: data.location_country,
+        },
+        socialLinks: data.social_links || {},
+        createdAt: new Date(data.created_at),
+        updatedAt: new Date(data.updated_at),
+      };
+
+      return { data: profile, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  // Create performer profile
+  async createPerformerProfile(userId: string, profile: CreatePerformerProfile): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      const profileData = {
+        user_id: userId,
+        stage_name: profile.stageName,
+        bio: profile.bio,
+        specialties: profile.specialties,
+        experience_level: profile.experienceLevel,
+        hourly_rate: profile.hourlyRate,
+        currency: profile.currency || 'USD',
+        contact_phone: profile.contactPhone,
+        contact_email: profile.contactEmail,
+        location_city: profile.location?.city,
+        location_state: profile.location?.state,
+        location_country: profile.location?.country || 'USA',
+        social_links: profile.socialLinks || {},
+        availability_status: 'available',
+      };
+
+      const { data, error } = await supabase
+        .from('performer_profiles')
+        .insert(profileData)
+        .select()
+        .single();
+
+      if (error) {
+        return { data: null, error };
+      }
+
+      // Transform back to interface format
+      const createdProfile: PerformerProfile = {
+        id: data.id,
+        userId: data.user_id,
+        stageName: data.stage_name,
+        bio: data.bio,
+        specialties: data.specialties || [],
+        experienceLevel: data.experience_level,
+        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
+        currency: data.currency,
+        availabilityStatus: data.availability_status,
+        profileImageUrl: data.profile_image_url,
+        contactPhone: data.contact_phone,
+        contactEmail: data.contact_email,
+        location: {
+          city: data.location_city,
+          state: data.location_state,
+          country: data.location_country,
+        },
+        socialLinks: data.social_links || {},
+        createdAt: new Date(data.created_at),
+        updatedAt: new Date(data.updated_at),
+      };
+
+      return { data: createdProfile, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  // Update performer profile
+  async updatePerformerProfile(userId: string, updates: Partial<CreatePerformerProfile> & { availabilityStatus?: 'available' | 'busy' | 'unavailable'; profileImageUrl?: string }): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      const updateData: any = {};
+      
+      if (updates.stageName !== undefined) updateData.stage_name = updates.stageName;
+      if (updates.bio !== undefined) updateData.bio = updates.bio;
+      if (updates.specialties !== undefined) updateData.specialties = updates.specialties;
+      if (updates.experienceLevel !== undefined) updateData.experience_level = updates.experienceLevel;
+      if (updates.hourlyRate !== undefined) updateData.hourly_rate = updates.hourlyRate;
+      if (updates.currency !== undefined) updateData.currency = updates.currency;
+      if (updates.contactPhone !== undefined) updateData.contact_phone = updates.contactPhone;
+      if (updates.contactEmail !== undefined) updateData.contact_email = updates.contactEmail;
+      if (updates.availabilityStatus !== undefined) updateData.availability_status = updates.availabilityStatus;
+      if (updates.profileImageUrl !== undefined) updateData.profile_image_url = updates.profileImageUrl;
+      
+      if (updates.location) {
+        if (updates.location.city !== undefined) updateData.location_city = updates.location.city;
+        if (updates.location.state !== undefined) updateData.location_state = updates.location.state;
+        if (updates.location.country !== undefined) updateData.location_country = updates.location.country;
+      }
+      
+      if (updates.socialLinks) {
+        updateData.social_links = updates.socialLinks;
+      }
+
+      updateData.updated_at = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from('performer_profiles')
+        .update(updateData)
+        .eq('user_id', userId)
+        .select()
+        .single();
+
+      if (error) {
+        return { data: null, error };
+      }
+
+      // Transform back to interface format
+      const updatedProfile: PerformerProfile = {
+        id: data.id,
+        userId: data.user_id,
+        stageName: data.stage_name,
+        bio: data.bio,
+        specialties: data.specialties || [],
+        experienceLevel: data.experience_level,
+        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
+        currency: data.currency,
+        availabilityStatus: data.availability_status,
+        profileImageUrl: data.profile_image_url,
+        contactPhone: data.contact_phone,
+        contactEmail: data.contact_email,
+        location: {
+          city: data.location_city,
+          state: data.location_state,
+          country: data.location_country,
+        },
+        socialLinks: data.social_links || {},
+        createdAt: new Date(data.created_at),
+        updatedAt: new Date(data.updated_at),
+      };
+
+      return { data: updatedProfile, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  // Search performers (simplified version for now)
+  async searchPerformers(criteria: PerformerSearchCriteria = {}): Promise<{ data: PerformerSearchResult | null; error: any }> {
+    try {
+      let query = supabase
+        .from('performer_profiles')
+        .select('*');
+
+      // Apply filters
+      if (criteria.specialties && criteria.specialties.length > 0) {
+        query = query.overlaps('specialties', criteria.specialties);
+      }
+
+      if (criteria.experienceLevel && criteria.experienceLevel.length > 0) {
+        query = query.in('experience_level', criteria.experienceLevel);
+      }
+
+      if (criteria.location?.city) {
+        query = query.eq('location_city', criteria.location.city);
+      }
+
+      if (criteria.location?.state) {
+        query = query.eq('location_state', criteria.location.state);
+      }
+
+      if (criteria.hourlyRate) {
+        if (criteria.hourlyRate.min) {
+          query = query.gte('hourly_rate', criteria.hourlyRate.min);
+        }
+        if (criteria.hourlyRate.max) {
+          query = query.lte('hourly_rate', criteria.hourlyRate.max);
+        }
+      }
+
+      // Apply pagination
+      const page = criteria.page || 1;
+      const limit = criteria.limit || 20;
+      const offset = (page - 1) * limit;
+
+      query = query.range(offset, offset + limit - 1);
+
+      // Apply sorting
+      const sortBy = criteria.sortBy || 'created_at';
+      const sortOrder = criteria.sortOrder === 'asc' ? { ascending: true } : { ascending: false };
+      
+      query = query.order(sortBy === 'rating' ? 'created_at' : sortBy, sortOrder);
+
+      const { data, error, count } = await query;
+
+      if (error) {
+        return { data: null, error };
+      }
+
+      // Transform data
+      const performers: PerformerProfile[] = (data || []).map(item => ({
+        id: item.id,
+        userId: item.user_id,
+        stageName: item.stage_name,
+        bio: item.bio,
+        specialties: item.specialties || [],
+        experienceLevel: item.experience_level,
+        hourlyRate: item.hourly_rate ? parseFloat(item.hourly_rate) : undefined,
+        currency: item.currency,
+        availabilityStatus: item.availability_status,
+        profileImageUrl: item.profile_image_url,
+        contactPhone: item.contact_phone,
+        contactEmail: item.contact_email,
+        location: {
+          city: item.location_city,
+          state: item.location_state,
+          country: item.location_country,
+        },
+        socialLinks: item.social_links || {},
+        createdAt: new Date(item.created_at),
+        updatedAt: new Date(item.updated_at),
+      }));
+
+      const result: PerformerSearchResult = {
+        performers,
+        pagination: {
+          page,
+          limit,
+          totalCount: count || 0,
+          totalPages: Math.ceil((count || 0) / limit),
+        },
+        filters: {
+          appliedFilters: criteria,
+          availableSpecialties: [], // TODO: Implement
+          priceRange: { min: 0, max: 1000, currency: 'USD' }, // TODO: Implement
+        },
+      };
+
+      return { data: result, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  // Delete performer profile
+  async deletePerformerProfile(userId: string): Promise<{ error: any }> {
+    try {
+      const { error } = await supabase
+        .from('performer_profiles')
+        .delete()
+        .eq('user_id', userId);
+
+      return { error };
+    } catch (err) {
+      return { error: err };
+    }
+  }
+}
+
+export const performerService = new PerformerService();
