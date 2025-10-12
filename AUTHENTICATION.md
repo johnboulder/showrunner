@@ -2,26 +2,26 @@
 
 ## Overview
 
-Your Showrunner application now has a complete OIDC/OAuth2 authentication system integrated with AWS Cognito and DynamoDB for storing user configurations. This setup provides:
+Your Showrunner application uses Supabase for authentication and authorization. This setup provides:
 
-- **AWS Cognito User Pool** for user authentication
-- **OAuth2/OIDC** flow with hosted UI
-- **DynamoDB** for storing user configurations
+- **Supabase Auth** for user authentication
+- **Email/password** and **OAuth** authentication flows
 - **Protected routes** that require authentication
-- **Type-safe** configuration management service
+- **Role-based access control** with fine-grained permissions
+- **Real-time** role and permission updates
 
 ## What's Been Implemented
 
-### 1. Authentication Infrastructure (CloudFormation)
+### 1. Authentication Infrastructure (Supabase)
 
-- **Cognito User Pool** with email-based authentication
-- **Cognito Identity Pool** for AWS resource access
-- **DynamoDB table** for user configurations with proper IAM permissions
-- **OAuth domain** for hosted authentication UI
+- **Supabase Auth** service for user management
+- **Email verification** and password reset flows
+- **RLS policies** for data security
+- **Role-based permissions** system
 
 ### 2. Frontend Components
 
-- **AuthContext** - React context for managing authentication state
+- **SupabaseAuthContext** - React context for managing authentication state
 - **ProtectedRoute** - Component wrapper for authentication guards
 - **LoginPage** - Sign-in interface
 - **Updated NavBar** - Authentication-aware navigation with user dropdown

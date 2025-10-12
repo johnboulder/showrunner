@@ -1,0 +1,741 @@
+// ShowsService Unit Tests - Following TDD Constitutional Requirement
+// Tests written first, implementation follows
+
+// Mock Supabase before importing
+const mockSupabase = {
+  from: jest.fn(),
+  auth: {
+    getUser: jest.fn()
+  }
+};
+
+jest.mock('../../config/supabase', () => ({
+  supabase: mockSupabase
+}));
+
+import { showsService, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../showsService';
+
+// Test data factories
+const createMockShow = (overrides: Partial<Show> = {}): Show => ({
+  id: 'show-123',
+  user_id: 'user-456',
+  title: 'Test Show',
+  description: 'A test show description',
+  created_at: '2023-01-01T00:00:00Z',
+  updated_at: '2023-01-01T00:00:00Z',
+  ...overrides
+});
+
+const createMockShowInstance = (overrides: Partial<ShowInstance> = {}): ShowInstance => ({
+  id: 'instance-123',
+  show_id: 'show-123',
+  user_id: 'user-456',
+  show_date: '2023-12-25T19:00:00Z',
+  notes: 'Holiday special show',
+  created_at: '2023-01-01T00:00:00Z',
+  updated_at: '2023-01-01T00:00:00Z',
+  ...overrides
+});
+
+const createMockUser = (overrides: any = {}) => ({
+  id: 'user-456',
+  email: 'test@example.com',
+  ...overrides
+});
+
+describe('ShowsService', () => {
+  let mockFrom: jest.Mock;
+  let mockSelect: jest.Mock;
+  let mockInsert: jest.Mock;
+  let mockUpdate: jest.Mock;
+  let mockDelete: jest.Mock;
+  let mockOrder: jest.Mock;
+  let mockEq: jest.Mock;
+  let mockSingle: jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    // Create mock chain methods
+    mockSelect = jest.fn();
+    mockInsert = jest.fn();
+    mockUpdate = jest.fn();
+    mockDelete = jest.fn();
+    mockOrder = jest.fn();
+    mockEq = jest.fn();
+    mockSingle = jest.fn();
+
+    // Set up method chaining
+    mockSelect.mockReturnValue({ order: mockOrder, eq: mockEq });
+    mockOrder.mockReturnValue({ data: [], error: null });
+    mockInsert.mockReturnValue({ select: mockSelect });
+    mockUpdate.mockReturnValue({ eq: mockEq });
+    mockEq.mockReturnValue({ select: mockSelect, order: mockOrder });
+    mockDelete.mockReturnValue({ eq: mockEq });
+
+    // Default from mock
+    mockFrom = jest.fn().mockReturnValue({
+      select: mockSelect,
+      insert: mockInsert,
+      update: mockUpdate,
+      delete: mockDelete
+    });
+
+    mockSupabase.from = mockFrom;
+
+    // Default auth mock
+    mockSupabase.auth.getUser.mockResolvedValue({
+      data: { user: createMockUser() }
+    });
+  });
+
+  describe('Shows CRUD Operations', () => {
+    describe('getShows', () => {
+      it('should fetch all shows ordered by created_at descending', async () => {
+        const mockShows = [
+          createMockShow({ id: 'show-1', title: 'Show 1' }),
+          createMockShow({ id: 'show-2', title: 'Show 2' })
+        ];
+
+        mockOrder.mockResolvedValueOnce({
+          data: mockShows,
+          error: null
+        });
+
+        const result = await showsService.getShows();
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockSelect).toHaveBeenCalledWith('*');
+        expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: false });
+        expect(result).toEqual({
+          data: mockShows,
+          error: null
+        });
+      });
+
+      it('should handle database errors when fetching shows', async () => {
+        const mockError = { message: 'Database connection failed' };
+        mockOrder.mockResolvedValueOnce({
+          data: null,
+          error: mockError
+        });
+
+        const result = await showsService.getShows();
+
+        expect(result).toEqual({
+          data: null,
+          error: mockError
+        });
+      });
+
+      it('should return empty array when no shows exist', async () => {
+        mockOrder.mockResolvedValueOnce({
+          data: [],
+          error: null
+        });
+
+        const result = await showsService.getShows();
+
+        expect(result).toEqual({
+          data: [],
+          error: null
+        });
+      });
+    });
+
+    describe('createShow', () => {
+      it('should create a new show with authenticated user', async () => {
+        const createData: CreateShowData = {
+          title: 'New Show',
+          description: 'A brand new show'
+        };
+
+        const mockCreatedShow = createMockShow(createData);
+        
+        mockSingle.mockResolvedValueOnce({
+          data: mockCreatedShow,
+          error: null
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShow(createData);
+
+        expect(mockSupabase.auth.getUser).toHaveBeenCalled();
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockInsert).toHaveBeenCalledWith([{
+          ...createData,
+          user_id: 'user-456'
+        }]);
+        expect(mockSelect).toHaveBeenCalled();
+        expect(mockSingle).toHaveBeenCalled();
+        expect(result).toEqual({
+          data: mockCreatedShow,
+          error: null
+        });
+      });
+
+      it('should return error when user is not authenticated', async () => {
+        mockSupabase.auth.getUser.mockResolvedValueOnce({
+          data: { user: null }
+        });
+
+        const createData: CreateShowData = {
+          title: 'New Show',
+          description: 'A brand new show'
+        };
+
+        const result = await showsService.createShow(createData);
+
+        expect(result).toEqual({
+          data: null,
+          error: { message: 'User not authenticated' }
+        });
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+
+      it('should handle database errors during show creation', async () => {
+        const createData: CreateShowData = {
+          title: 'New Show'
+        };
+
+        const mockError = { message: 'Unique constraint violation' };
+        mockSingle.mockResolvedValueOnce({
+          data: null,
+          error: mockError
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShow(createData);
+
+        expect(result).toEqual({
+          data: null,
+          error: mockError
+        });
+      });
+
+      it('should create show without description', async () => {
+        const createData: CreateShowData = {
+          title: 'Show Without Description'
+        };
+
+        const mockCreatedShow = createMockShow({
+          ...createData,
+          description: undefined
+        });
+        
+        mockSingle.mockResolvedValueOnce({
+          data: mockCreatedShow,
+          error: null
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShow(createData);
+
+        expect(mockInsert).toHaveBeenCalledWith([{
+          title: 'Show Without Description',
+          user_id: 'user-456'
+        }]);
+        expect(result.data).toEqual(mockCreatedShow);
+      });
+
+      it('should handle authentication service errors', async () => {
+        mockSupabase.auth.getUser.mockRejectedValueOnce(new Error('Auth service unavailable'));
+
+        const createData: CreateShowData = {
+          title: 'New Show'
+        };
+
+        await expect(showsService.createShow(createData)).rejects.toThrow('Auth service unavailable');
+      });
+    });
+
+    describe('updateShow', () => {
+      it('should update an existing show', async () => {
+        const showId = 'show-123';
+        const updateData = {
+          title: 'Updated Show Title',
+          description: 'Updated description'
+        };
+
+        const mockUpdatedShow = createMockShow({
+          id: showId,
+          ...updateData,
+          updated_at: '2023-01-02T00:00:00Z'
+        });
+
+        mockSingle.mockResolvedValueOnce({
+          data: mockUpdatedShow,
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.updateShow(showId, updateData);
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockUpdate).toHaveBeenCalledWith({
+          ...updateData,
+          updated_at: expect.any(String)
+        });
+        expect(mockEq).toHaveBeenCalledWith('id', showId);
+        expect(result).toEqual({
+          data: mockUpdatedShow,
+          error: null
+        });
+      });
+
+      it('should handle partial updates', async () => {
+        const showId = 'show-123';
+        const updateData = { title: 'Only Title Updated' };
+
+        const mockUpdatedShow = createMockShow({
+          id: showId,
+          title: 'Only Title Updated'
+        });
+
+        mockSingle.mockResolvedValueOnce({
+          data: mockUpdatedShow,
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.updateShow(showId, updateData);
+
+        expect(mockUpdate).toHaveBeenCalledWith({
+          title: 'Only Title Updated',
+          updated_at: expect.any(String)
+        });
+        expect(result.data).toEqual(mockUpdatedShow);
+      });
+
+      it('should handle non-existent show updates', async () => {
+        const showId = 'non-existent-show';
+        const updateData = { title: 'Updated Title' };
+
+        const mockError = { message: 'No rows updated', code: '42P01' };
+        mockSingle.mockResolvedValueOnce({
+          data: null,
+          error: mockError
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.updateShow(showId, updateData);
+
+        expect(result).toEqual({
+          data: null,
+          error: mockError
+        });
+      });
+
+      it('should automatically set updated_at timestamp', async () => {
+        const showId = 'show-123';
+        const updateData = { title: 'Updated Show' };
+
+        mockSingle.mockResolvedValueOnce({
+          data: createMockShow(),
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        await showsService.updateShow(showId, updateData);
+
+        const updateCall = mockUpdate.mock.calls[0][0];
+        expect(updateCall).toHaveProperty('updated_at');
+        expect(typeof updateCall.updated_at).toBe('string');
+        expect(new Date(updateCall.updated_at).getTime()).toBeGreaterThan(0);
+      });
+    });
+
+    describe('deleteShow', () => {
+      it('should delete an existing show', async () => {
+        const showId = 'show-123';
+
+        mockEq.mockResolvedValueOnce({ error: null });
+
+        const result = await showsService.deleteShow(showId);
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockDelete).toHaveBeenCalled();
+        expect(mockEq).toHaveBeenCalledWith('id', showId);
+        expect(result).toEqual({ error: null });
+      });
+
+      it('should handle deletion of non-existent show', async () => {
+        const showId = 'non-existent-show';
+        const mockError = { message: 'Show not found', code: '42P01' };
+
+        mockEq.mockResolvedValueOnce({ error: mockError });
+
+        const result = await showsService.deleteShow(showId);
+
+        expect(result).toEqual({ error: mockError });
+      });
+
+      it('should handle database errors during deletion', async () => {
+        const showId = 'show-123';
+        const mockError = { message: 'Foreign key constraint violation' };
+
+        mockEq.mockResolvedValueOnce({ error: mockError });
+
+        const result = await showsService.deleteShow(showId);
+
+        expect(result).toEqual({ error: mockError });
+      });
+    });
+  });
+
+  describe('Show Instances CRUD Operations', () => {
+    describe('getShowInstances', () => {
+      it('should fetch all instances for a show ordered by show_date ascending', async () => {
+        const showId = 'show-123';
+        const mockInstances = [
+          createMockShowInstance({ id: 'instance-1', show_date: '2023-12-20T19:00:00Z' }),
+          createMockShowInstance({ id: 'instance-2', show_date: '2023-12-25T19:00:00Z' })
+        ];
+
+        mockOrder.mockResolvedValueOnce({
+          data: mockInstances,
+          error: null
+        });
+
+        mockEq.mockReturnValue({ order: mockOrder });
+
+        const result = await showsService.getShowInstances(showId);
+
+        expect(mockFrom).toHaveBeenCalledWith('show_instances');
+        expect(mockSelect).toHaveBeenCalledWith('*');
+        expect(mockEq).toHaveBeenCalledWith('show_id', showId);
+        expect(mockOrder).toHaveBeenCalledWith('show_date', { ascending: true });
+        expect(result).toEqual({
+          data: mockInstances,
+          error: null
+        });
+      });
+
+      it('should return empty array when show has no instances', async () => {
+        const showId = 'show-123';
+
+        mockOrder.mockResolvedValueOnce({
+          data: [],
+          error: null
+        });
+
+        mockEq.mockReturnValue({ order: mockOrder });
+
+        const result = await showsService.getShowInstances(showId);
+
+        expect(result).toEqual({
+          data: [],
+          error: null
+        });
+      });
+
+      it('should handle database errors when fetching show instances', async () => {
+        const showId = 'show-123';
+        const mockError = { message: 'Database timeout' };
+
+        mockOrder.mockResolvedValueOnce({
+          data: null,
+          error: mockError
+        });
+
+        mockEq.mockReturnValue({ order: mockOrder });
+
+        const result = await showsService.getShowInstances(showId);
+
+        expect(result).toEqual({
+          data: null,
+          error: mockError
+        });
+      });
+    });
+
+    describe('createShowInstance', () => {
+      it('should create a new show instance with authenticated user', async () => {
+        const createData: CreateShowInstanceData = {
+          show_id: 'show-123',
+          show_date: '2023-12-25T19:00:00Z',
+          notes: 'Christmas special'
+        };
+
+        const mockCreatedInstance = createMockShowInstance(createData);
+        
+        mockSingle.mockResolvedValueOnce({
+          data: mockCreatedInstance,
+          error: null
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShowInstance(createData);
+
+        expect(mockSupabase.auth.getUser).toHaveBeenCalled();
+        expect(mockFrom).toHaveBeenCalledWith('show_instances');
+        expect(mockInsert).toHaveBeenCalledWith([{
+          ...createData,
+          user_id: 'user-456'
+        }]);
+        expect(result).toEqual({
+          data: mockCreatedInstance,
+          error: null
+        });
+      });
+
+      it('should create show instance without notes', async () => {
+        const createData: CreateShowInstanceData = {
+          show_id: 'show-123',
+          show_date: '2023-12-25T19:00:00Z'
+        };
+
+        const mockCreatedInstance = createMockShowInstance({
+          ...createData,
+          notes: undefined
+        });
+        
+        mockSingle.mockResolvedValueOnce({
+          data: mockCreatedInstance,
+          error: null
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShowInstance(createData);
+
+        expect(mockInsert).toHaveBeenCalledWith([{
+          show_id: 'show-123',
+          show_date: '2023-12-25T19:00:00Z',
+          user_id: 'user-456'
+        }]);
+        expect(result.data).toEqual(mockCreatedInstance);
+      });
+
+      it('should return error when user is not authenticated', async () => {
+        mockSupabase.auth.getUser.mockResolvedValueOnce({
+          data: { user: null }
+        });
+
+        const createData: CreateShowInstanceData = {
+          show_id: 'show-123',
+          show_date: '2023-12-25T19:00:00Z'
+        };
+
+        const result = await showsService.createShowInstance(createData);
+
+        expect(result).toEqual({
+          data: null,
+          error: { message: 'User not authenticated' }
+        });
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+
+      it('should handle foreign key constraint violations', async () => {
+        const createData: CreateShowInstanceData = {
+          show_id: 'non-existent-show',
+          show_date: '2023-12-25T19:00:00Z'
+        };
+
+        const mockError = { message: 'Foreign key constraint violation', code: '23503' };
+        mockSingle.mockResolvedValueOnce({
+          data: null,
+          error: mockError
+        });
+
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShowInstance(createData);
+
+        expect(result).toEqual({
+          data: null,
+          error: mockError
+        });
+      });
+    });
+
+    describe('updateShowInstance', () => {
+      it('should update an existing show instance', async () => {
+        const instanceId = 'instance-123';
+        const updateData = {
+          show_date: '2023-12-26T20:00:00Z',
+          notes: 'Updated notes'
+        };
+
+        const mockUpdatedInstance = createMockShowInstance({
+          id: instanceId,
+          ...updateData,
+          updated_at: '2023-01-02T00:00:00Z'
+        });
+
+        mockSingle.mockResolvedValueOnce({
+          data: mockUpdatedInstance,
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.updateShowInstance(instanceId, updateData);
+
+        expect(mockFrom).toHaveBeenCalledWith('show_instances');
+        expect(mockUpdate).toHaveBeenCalledWith({
+          ...updateData,
+          updated_at: expect.any(String)
+        });
+        expect(mockEq).toHaveBeenCalledWith('id', instanceId);
+        expect(result).toEqual({
+          data: mockUpdatedInstance,
+          error: null
+        });
+      });
+
+      it('should handle partial updates', async () => {
+        const instanceId = 'instance-123';
+        const updateData = { notes: 'Only notes updated' };
+
+        const mockUpdatedInstance = createMockShowInstance({
+          id: instanceId,
+          notes: 'Only notes updated'
+        });
+
+        mockSingle.mockResolvedValueOnce({
+          data: mockUpdatedInstance,
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.updateShowInstance(instanceId, updateData);
+
+        expect(mockUpdate).toHaveBeenCalledWith({
+          notes: 'Only notes updated',
+          updated_at: expect.any(String)
+        });
+        expect(result.data).toEqual(mockUpdatedInstance);
+      });
+
+      it('should automatically set updated_at timestamp', async () => {
+        const instanceId = 'instance-123';
+        const updateData = { notes: 'Updated notes' };
+
+        mockSingle.mockResolvedValueOnce({
+          data: createMockShowInstance(),
+          error: null
+        });
+
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        await showsService.updateShowInstance(instanceId, updateData);
+
+        const updateCall = mockUpdate.mock.calls[0][0];
+        expect(updateCall).toHaveProperty('updated_at');
+        expect(typeof updateCall.updated_at).toBe('string');
+        expect(new Date(updateCall.updated_at).getTime()).toBeGreaterThan(0);
+      });
+    });
+
+    describe('deleteShowInstance', () => {
+      it('should delete an existing show instance', async () => {
+        const instanceId = 'instance-123';
+
+        mockEq.mockResolvedValueOnce({ error: null });
+
+        const result = await showsService.deleteShowInstance(instanceId);
+
+        expect(mockFrom).toHaveBeenCalledWith('show_instances');
+        expect(mockDelete).toHaveBeenCalled();
+        expect(mockEq).toHaveBeenCalledWith('id', instanceId);
+        expect(result).toEqual({ error: null });
+      });
+
+      it('should handle deletion of non-existent show instance', async () => {
+        const instanceId = 'non-existent-instance';
+        const mockError = { message: 'Show instance not found' };
+
+        mockEq.mockResolvedValueOnce({ error: mockError });
+
+        const result = await showsService.deleteShowInstance(instanceId);
+
+        expect(result).toEqual({ error: mockError });
+      });
+    });
+  });
+
+  describe('Edge Cases and Error Handling', () => {
+    it('should handle malformed show data gracefully', async () => {
+      const createData: CreateShowData = {
+        title: '', // Empty title
+        description: 'A' // Very short description
+      };
+
+      // Service should still attempt to create, database will handle validation
+      const mockError = { message: 'Title cannot be empty', code: '23502' };
+      mockSingle.mockResolvedValueOnce({
+        data: null,
+        error: mockError
+      });
+
+      mockSelect.mockReturnValue({ single: mockSingle });
+
+      const result = await showsService.createShow(createData);
+
+      expect(result.error).toEqual(mockError);
+    });
+
+    it('should handle network timeouts', async () => {
+      mockOrder.mockRejectedValueOnce(new Error('Network timeout'));
+
+      await expect(showsService.getShows()).rejects.toThrow('Network timeout');
+    });
+
+    it('should handle invalid date formats in show instances', async () => {
+      const createData: CreateShowInstanceData = {
+        show_id: 'show-123',
+        show_date: 'invalid-date'
+      };
+
+      const mockError = { message: 'Invalid date format', code: '22008' };
+      mockSingle.mockResolvedValueOnce({
+        data: null,
+        error: mockError
+      });
+
+      mockSelect.mockReturnValue({ single: mockSingle });
+
+      const result = await showsService.createShowInstance(createData);
+
+      expect(result.error).toEqual(mockError);
+    });
+
+    it('should handle extremely long notes gracefully', async () => {
+      const longNotes = 'A'.repeat(10000); // Very long string
+      const createData: CreateShowInstanceData = {
+        show_id: 'show-123',
+        show_date: '2023-12-25T19:00:00Z',
+        notes: longNotes
+      };
+
+      const mockError = { message: 'Notes too long', code: '22001' };
+      mockSingle.mockResolvedValueOnce({
+        data: null,
+        error: mockError
+      });
+
+      mockSelect.mockReturnValue({ single: mockSingle });
+
+      const result = await showsService.createShowInstance(createData);
+
+      expect(result.error).toEqual(mockError);
+    });
+  });
+});
