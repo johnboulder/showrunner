@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { roleService, type Role, type Permission, PERMISSIONS } from '../services/roleService';
+import { roleService, type Role, type Permission, PERMISSIONS } from '~/services/roleService';
 import { useAuth } from './SupabaseAuthContext';
 
 interface RoleContextType {

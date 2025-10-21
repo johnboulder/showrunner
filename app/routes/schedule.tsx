@@ -26,7 +26,7 @@ export function meta() {
   ];
 }
 
-const ScheduleCalendar: React.FC = () => {
+const UpcomingScheduleCalendar: React.FC = () => {
   const { hasPermission } = useRole();
   const [events, setEvents] = useState<ShowEvent[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
@@ -523,4 +523,4 @@ const ScheduleCalendar: React.FC = () => {
   );
 };
 
-export default ScheduleCalendar;
+export default UpcomingScheduleCalendar;

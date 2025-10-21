@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner, Modal } from 'react-bootstrap';
-import { useAuth } from '../contexts/SupabaseAuthContext';
+import { useAuth } from '~/contexts/SupabaseAuthContext';
 import { Navigate } from 'react-router';
 
 export const SupabaseLoginPage: React.FC = () => {
@@ -82,8 +82,8 @@ export const SupabaseLoginPage: React.FC = () => {
                 {isSignUp ? 'Create Account' : 'Sign In'}
               </Card.Title>
 
-              {error && <Alert variant="danger">{error}</Alert>}
-              {success && <Alert variant="success">{success}</Alert>}
+              {error && <Alert variant="danger" role="alert">{error}</Alert>}
+              {success && <Alert variant="success" role="alert">{success}</Alert>}
 
               <Form onSubmit={handleSubmit}>
                 <Form.Group className="mb-3">

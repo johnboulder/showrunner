@@ -55,5 +55,9 @@ module.exports = {
   // Environment variables for testing
   testEnvironmentOptions: {
     url: 'http://localhost:3000'
-  }
+  },
+
+  coveragePathIgnorePatterns : [
+    'app/routes/route.ts',
+  ]
 };
