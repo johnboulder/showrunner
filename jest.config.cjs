@@ -5,8 +5,8 @@ module.exports = {
   
   // File patterns
   testMatch: [
-    '<rootDir>/app/**/__tests__/**/*.(ts|tsx|js)',
-    '<rootDir>/app/**/?(*.)(spec|test).(ts|tsx|js)'
+    '<rootDir>/app/**/__tests__/**/*.{ts,tsx,js}',
+    '<rootDir>/app/**/*.{spec,test}.{ts,tsx,js}'
   ],
   
   // Setup files
@@ -19,12 +19,9 @@ module.exports = {
     '\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$': '<rootDir>/__mocks__/fileMock.js'
   },
   
-  // Transform configuration
-  preset: 'ts-jest',
+  // Transform configuration: use babel-jest for TS/TSX so our custom Babel plugin can replace import.meta.env
   transform: {
-    '^.+\\.(ts|tsx)$': ['ts-jest', {
-      tsconfig: 'tsconfig.test.json'
-    }]
+    '^.+\\.(ts|tsx)$': 'babel-jest'
   },
   
   // Coverage configuration

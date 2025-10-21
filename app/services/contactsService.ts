@@ -1,5 +1,3 @@
-import { supabase } from '../config/supabase';
-
 // Contact Management Types
 export interface Contact {
   id: string;

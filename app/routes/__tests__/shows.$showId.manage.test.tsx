@@ -13,13 +13,14 @@ jest.mock('react-router', () => ({
 // Mock the shows service
 jest.mock('../../services/showsService');
 
+// Create stable mocks and mock config via getters
+const mockSupabase = { auth: {}, from: jest.fn() };
+const mockAuthHelpers = {} as any;
+
 // Mock the config
 jest.mock('../../config/supabase', () => ({
-  supabase: {
-    auth: {},
-    from: jest.fn()
-  },
-  authHelpers: {}
+  get supabase() { return mockSupabase; },
+  get authHelpers() { return mockAuthHelpers; }
 }));
 
 // Mock ProtectedRoute

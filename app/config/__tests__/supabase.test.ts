@@ -3,28 +3,8 @@
 
 import { jest } from '@jest/globals';
 
-// Mock Supabase before importing our config
-jest.mock('@supabase/supabase-js', () => ({
-  createClient: jest.fn(() => ({
-    auth: {
-      signUp: jest.fn(),
-      signInWithPassword: jest.fn(),
-      signOut: jest.fn(),
-      resetPasswordForEmail: jest.fn(),
-      updateUser: jest.fn(),
-      getUser: jest.fn(),
-      getSession: jest.fn(),
-    },
-    from: jest.fn(() => ({
-      insert: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      update: jest.fn().mockReturnThis(),
-      delete: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      order: jest.fn().mockReturnThis(),
-    }))
-  }))
-}));
+// Rely on global manual mock from jest.setup.ts
+jest.mock('@supabase/supabase-js');
 
 // Mock window.location
 Object.defineProperty(window, 'location', {
@@ -45,8 +25,9 @@ describe('Supabase Configuration', () => {
   let mockSupabaseClient: any;
 
   beforeEach(async () => {
+    jest.resetModules();
     jest.clearAllMocks();
-    
+
     // Re-import to get fresh instances
     supabaseConfig = await import('../supabase');
     mockSupabaseClient = supabaseConfig.supabase;
@@ -75,11 +56,12 @@ describe('Supabase Configuration', () => {
       const originalImport = (globalThis as any).import;
       Object.defineProperty(globalThis, 'import', {
         value: { meta: { env: {} } },
+        configurable: true,
         writable: true
       });
 
-      // Re-import to trigger new client creation
-      delete require.cache[require.resolve('../supabase')];
+      // Reset modules so supabase.ts re-evaluates with empty env
+      jest.resetModules();
       const freshConfig = await import('../supabase');
 
       const { createClient } = require('@supabase/supabase-js');
@@ -93,6 +75,7 @@ describe('Supabase Configuration', () => {
       // Restore original import mock
       Object.defineProperty(globalThis, 'import', {
         value: originalImport,
+        configurable: true,
         writable: true
       });
     });
@@ -274,10 +257,12 @@ describe('Supabase Configuration', () => {
         const result = await supabaseConfig.configHelpers.saveConfiguration('test-config', { setting: 'value' });
 
         expect(mockSupabaseClient.from).toHaveBeenCalledWith('user_configurations');
-        expect(mockTable.insert).toHaveBeenCalledWith([{
-          configuration_name: 'test-config',
-          configuration_data: { setting: 'value' }
-        }]);
+        expect(mockTable.insert).toHaveBeenCalledWith([
+          {
+            configuration_name: 'test-config',
+            configuration_data: { setting: 'value' }
+          }
+        ]);
         expect(result).toEqual(mockResponse);
       });
 

@@ -28,16 +28,18 @@ jest.mock('../../contexts/RoleContext', () => ({
   },
 }));
 
-// Mock supabase
-jest.mock('../../config/supabase', () => ({
-  supabase: {
-    from: jest.fn(() => ({
-      select: jest.fn(() => ({
-        order: jest.fn(() => Promise.resolve({ data: [], error: null })),
-      })),
-      update: jest.fn(() => Promise.resolve({ data: null, error: null })),
+// Mock supabase via getter with stable object
+const mockSupabase = {
+  from: jest.fn(() => ({
+    select: jest.fn(() => ({
+      order: jest.fn(() => Promise.resolve({ data: [], error: null })),
     })),
-  },
+    update: jest.fn(() => Promise.resolve({ data: null, error: null })),
+  })),
+};
+
+jest.mock('../../config/supabase', () => ({
+  get supabase() { return mockSupabase; },
 }));
 
 // Mock ProtectedRoute

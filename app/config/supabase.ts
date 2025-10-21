@@ -1,7 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'http://localhost:3001'
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
+// Resolve Vite-like environment in both app and Jest
+function resolveEnv() {
+  // Prefer a real import.meta.env provided on globalThis by test setup or Vite
+  const viteEnv = (globalThis as any)?.import?.meta?.env as Record<string, any> | undefined;
+  // If no env object is available, return empty to trigger defaults
+  return viteEnv ?? {};
+}
+
+const env = resolveEnv();
+const supabaseUrl = env.VITE_SUPABASE_URL || 'http://localhost:3001'
+const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {

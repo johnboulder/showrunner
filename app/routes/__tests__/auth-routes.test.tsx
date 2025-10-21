@@ -5,13 +5,16 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
+// Create a stable mock supabase object and mock via getter
+const mockSupabase = {
+  auth: {
+    setSession: jest.fn(),
+  },
+};
+
 // Mock supabase
 jest.mock('../../config/supabase', () => ({
-  supabase: {
-    auth: {
-      setSession: jest.fn(),
-    },
-  },
+  get supabase() { return mockSupabase; },
 }));
 
 // Mock useNavigate

@@ -59,7 +59,28 @@ const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 describe('Additional Route Components', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    // Ensure each test starts with authenticated user and default role state
+    mockUseAuth.mockReset();
+    mockUseRole.mockReset();
+
+    mockUseAuth.mockReturnValue({
+      user: { id: 'test-user', email: 'test@example.com' } as any,
+      isAuthenticated: true,
+    });
+
+    mockUseRole.mockReturnValue({
+      role: 'producer',
+      isLoading: false,
+      hasPermission: jest.fn(() => true),
+      hasRole: jest.fn(() => true),
+      hasRoleOrHigher: jest.fn(() => true),
+      isAdmin: false,
+      isModerator: false,
+      isProducer: true,
+      isPerformer: false,
+      refreshRole: jest.fn(),
+      assignRole: jest.fn(),
+    });
   });
 
   describe('RoleSystemDemo Component', () => {
@@ -100,10 +121,11 @@ describe('Additional Route Components', () => {
         );
 
         expect(screen.getByText('Role Hierarchy')).toBeInTheDocument();
-        expect(screen.getByText(/admin/i)).toBeInTheDocument();
-        expect(screen.getByText(/moderator/i)).toBeInTheDocument();
-        expect(screen.getByText(/producer/i)).toBeInTheDocument();
-        expect(screen.getByText(/performer/i)).toBeInTheDocument();
+        // Target the specific Role Hierarchy items to avoid duplicate matches
+        expect(screen.getByText(/Admin:/i)).toBeInTheDocument();
+        expect(screen.getByText(/Moderator:/i)).toBeInTheDocument();
+        expect(screen.getByText(/Producer:/i)).toBeInTheDocument();
+        expect(screen.getByText(/Performer:/i)).toBeInTheDocument();
       });
 
       it('should display permissions testing section', () => {
@@ -136,7 +158,8 @@ describe('Additional Route Components', () => {
         });
 
         mockHasPermission.mockImplementation((permission) => {
-          return permission === 'manage_shows'; // Only return true for manage_shows
+          // Simulate custom logic; return truthy for one case
+          return (permission as any)?.action === 'manage' && (permission as any)?.resource === 'shows';
         });
 
         render(
@@ -256,12 +279,8 @@ describe('Additional Route Components', () => {
       });
 
       it('should handle role refresh loading state', async () => {
-        const { useRole } = require('../../contexts/RoleContext');
-        const mockRefreshRole = jest.fn(() => {
-          // Simulate async operation
-          return new Promise(resolve => setTimeout(resolve, 100));
-        });
-        
+        const mockRefreshRole = jest.fn(() => new Promise(resolve => setTimeout(resolve, 100)));
+
         mockUseRole.mockReturnValue({
           role: 'producer',
           isLoading: false,
@@ -415,3 +434,4 @@ describe('Additional Route Components', () => {
     });
   });
 });
+

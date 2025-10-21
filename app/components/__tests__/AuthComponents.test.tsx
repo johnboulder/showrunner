@@ -19,14 +19,17 @@ jest.mock('../../contexts/SupabaseAuthContext', () => ({
   }),
 }));
 
+// Create stable supabase mock and expose via getter
+const mockSupabase = {
+  auth: {
+    setSession: jest.fn(),
+    getSession: jest.fn(() => Promise.resolve({ data: { session: null }, error: null })),
+  },
+};
+
 // Mock Supabase config
 jest.mock('../../config/supabase', () => ({
-  supabase: {
-    auth: {
-      setSession: jest.fn(),
-      getSession: jest.fn(() => Promise.resolve({ data: { session: null }, error: null })),
-    },
-  },
+  get supabase() { return mockSupabase; },
 }));
 
 // Mock react-router for cleaner tests

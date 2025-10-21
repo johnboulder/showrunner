@@ -3,22 +3,23 @@
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import { Welcome as WelcomeComponent } from '../welcome';
 
 describe('Welcome Component', () => {
-  let WelcomeComponent: React.ComponentType;
-
-  beforeEach(async () => {
-    // Dynamically import the component
-    const module = await import('../welcome');
-    WelcomeComponent = module.Welcome;
-  });
 
   describe('Component Rendering', () => {
     it('should render without crashing', () => {
-      expect(() => {
+      console.log('Test: render without crashing - start');
+      let thrown: unknown = undefined;
+      try {
         render(<WelcomeComponent />);
-      }).not.toThrow();
-      
+        console.log('Test: render without crashing - after render');
+      } catch (e) {
+        thrown = e;
+        console.error('Render threw error:', e);
+      }
+      expect(thrown).toBeUndefined();
+
       // Check for the "What's next?" text
       expect(screen.getByText(/What's next/)).toBeInTheDocument();
     });

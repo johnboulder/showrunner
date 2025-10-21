@@ -30,26 +30,9 @@ const mockSupabase = {
   }))
 };
 
-// Mock @supabase/supabase-js completely
-jest.mock('@supabase/supabase-js', () => ({
-  createClient: jest.fn(() => mockSupabase)
-}));
-
-// Mock the config module
-jest.mock('../../config/supabase', () => ({
-  supabase: mockSupabase
-}));
-
-// Ensure mocks are applied before import
-jest.doMock('../../config/supabase', () => ({
-  supabase: mockSupabase
-}));
 
 // Import after mocking
 import { RoleService, PERMISSIONS } from '../roleService';
-
-// Access the module to clear cache
-let roleServiceModule: any;
 
 describe('RoleService', () => {
   let roleService: RoleService;

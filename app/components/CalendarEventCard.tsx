@@ -140,6 +140,10 @@ export const CalendarEventCard: React.FC<CalendarEventCardProps> = ({
                 <div className="progress mt-1" style={{ height: '4px' }}>
                   <div 
                     className="progress-bar" 
+                    role="progressbar"
+                    aria-valuenow={(event.currentBookings / event.maxCapacity) * 100}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
                     style={{ width: `${(event.currentBookings / event.maxCapacity) * 100}%` }}
                   />
                 </div>
@@ -168,7 +172,7 @@ export const CalendarEventCard: React.FC<CalendarEventCardProps> = ({
       {/* Details Modal */}
       <Modal show={showDetails} onHide={() => setShowDetails(false)} size="lg">
         <Modal.Header closeButton>
-          <Modal.Title>{event.title}</Modal.Title>
+          <Modal.Title as="h4">{event.title}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <Row>

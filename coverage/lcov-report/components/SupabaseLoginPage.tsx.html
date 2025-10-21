@@ -23,16 +23,16 @@
         <div class='clearfix'>
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">32.78% </span>
+                <span class="strong">26.78% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>20/61</span>
+                <span class='fraction'>15/56</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">35.71% </span>
+                <span class="strong">36.66% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>10/28</span>
+                <span class='fraction'>11/30</span>
             </div>
         
             
@@ -44,9 +44,9 @@
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">31.66% </span>
+                <span class="strong">26.78% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>19/60</span>
+                <span class='fraction'>15/56</span>
             </div>
         
             
@@ -294,10 +294,10 @@
 <a name='L229'></a><a href='#L229'>229</a>
 <a name='L230'></a><a href='#L230'>230</a>
 <a name='L231'></a><a href='#L231'>231</a>
-<a name='L232'></a><a href='#L232'>232</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">1x</span>
+<a name='L232'></a><a href='#L232'>232</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">20x</span>
@@ -548,7 +548,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
 <span class="cstat-no" title="statement not covered" >    return &lt;Navigate to="/shows" replace /&gt;;</span>
   }
 &nbsp;
-  const handleSubmit = <span class="fstat-no" title="function not covered" >async </span>(e: React.FormEvent) =&gt; {
+  const handleSubmit = <span class="fstat-no" title="function not covered" >as</span>ync (e: React.FormEvent) =&gt; {
 <span class="cstat-no" title="statement not covered" >    e.preventDefault();</span>
 <span class="cstat-no" title="statement not covered" >    setIsLoading(true);</span>
 <span class="cstat-no" title="statement not covered" >    setError(null);</span>
@@ -566,7 +566,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
         }
       } else {
         const { error } = <span class="cstat-no" title="statement not covered" >await signIn(email, password);</span>
-<span class="cstat-no" title="statement not covered" >        <span class="missing-if-branch" title="if path not taken" >I</span>if (error) {</span>
+<span class="cstat-no" title="statement not covered" >        if (error) {</span>
 <span class="cstat-no" title="statement not covered" >          setError(error.message);</span>
         }
       }
@@ -577,7 +577,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
     }
   };
 &nbsp;
-  const handleResetPassword = <span class="fstat-no" title="function not covered" >async </span>(e: React.FormEvent) =&gt; {
+  const handleResetPassword = <span class="fstat-no" title="function not covered" >as</span>ync (e: React.FormEvent) =&gt; {
 <span class="cstat-no" title="statement not covered" >    e.preventDefault();</span>
 <span class="cstat-no" title="statement not covered" >    setIsResetting(true);</span>
 <span class="cstat-no" title="statement not covered" >    setError(null);</span>
@@ -668,7 +668,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
               &lt;div className="text-center"&gt;
                 &lt;Button
                   variant="link"
-                  onClick={<span class="fstat-no" title="function not covered" >() =</span>&gt; {
+                  onClick={<span class="fstat-no" title="function not covered" >()</span> =&gt; {
 <span class="cstat-no" title="statement not covered" >                    setIsSignUp(!isSignUp);</span>
 <span class="cstat-no" title="statement not covered" >                    setError(null);</span>
 <span class="cstat-no" title="statement not covered" >                    setSuccess(null);</span>
@@ -688,7 +688,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
                   &lt;Button
                     variant="link"
                     size="sm"
-                    onClick={<span class="fstat-no" title="function not covered" >() =</span>&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(true)}</span>
+                    onClick={<span class="fstat-no" title="function not covered" >()</span> =&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(true)}</span>
                     disabled={isLoading}
                   &gt;
                     Forgot Password?
@@ -701,7 +701,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
       &lt;/Row&gt;
 &nbsp;
       {/* Password Reset Modal */}
-      &lt;Modal show={showResetModal} onHide={<span class="fstat-no" title="function not covered" >() =</span>&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(false)}</span>&gt;
+      &lt;Modal show={showResetModal} onHide={<span class="fstat-no" title="function not covered" >()</span> =&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(false)}</span>&gt;
         &lt;Modal.Header closeButton&gt;
           &lt;Modal.Title&gt;Reset Password&lt;/Modal.Title&gt;
         &lt;/Modal.Header&gt;
@@ -724,7 +724,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
           &lt;Modal.Footer&gt;
             &lt;Button
               variant="secondary"
-              onClick={<span class="fstat-no" title="function not covered" >() =</span>&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(false)}</span>
+              onClick={<span class="fstat-no" title="function not covered" >()</span> =&gt; <span class="cstat-no" title="statement not covered" >setShowResetModal(false)}</span>
               disabled={isResetting}
             &gt;
               Cancel
@@ -763,7 +763,7 @@ export const SupabaseLoginPage: React.FC = () =&gt; {
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2025-10-12T03:26:35.129Z
+                at 2025-10-21T03:26:33.763Z
             </div>
         <script src="../prettify.js"></script>
         <script>

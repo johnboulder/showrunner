@@ -1,404 +1,263 @@
-// Password Reset Page Component Tests - Focused on Basic Functionality
-// Simple tests to verify core component behavior without complex session mocking
-
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { PasswordResetPage } from '../PasswordResetPage';
 
-// Mock the auth context with simple return values
+// Extend Jest timeout for slower async UI
+jest.setTimeout(15000);
+
+// Mocks
 jest.mock('../../contexts/SupabaseAuthContext', () => ({
-  useAuth: () => ({
-    updatePassword: jest.fn(() => Promise.resolve({ error: null })),
-    completePasswordRecovery: jest.fn(() => Promise.resolve({ error: null })),
-    isAuthenticated: false,
-    session: null,
-    isRecoverySession: false,
-  }),
+  useAuth: jest.fn(),
 }));
 
-// Mock Supabase config
 jest.mock('../../config/supabase', () => ({
   supabase: {
     auth: {
-      setSession: jest.fn(() => Promise.resolve({ data: { session: null }, error: null })),
+      setSession: jest.fn(),
     },
   },
 }));
 
-// Mock react-router for URL params
+// Mock useSearchParams from react-router
 jest.mock('react-router', () => ({
   ...jest.requireActual('react-router'),
-  Navigate: ({ to }: { to: string }) => <div data-testid="navigate">{to}</div>,
-  useSearchParams: () => [new URLSearchParams('type=recovery&access_token=test&refresh_token=test'), jest.fn()],
+  useSearchParams: jest.fn(),
 }));
 
-import { PasswordResetPage } from '../PasswordResetPage';
+import { useAuth } from '../../contexts/SupabaseAuthContext';
+import { supabase } from '../../config/supabase';
+import { useSearchParams } from 'react-router';
 
-// Test wrapper
-const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <MemoryRouter>
-    {children}
-  </MemoryRouter>
-);
+const useAuthMock = useAuth as jest.MockedFunction<typeof useAuth>;
+const setSessionMock = (supabase.auth.setSession as jest.MockedFunction<any>);
+const useSearchParamsMock = useSearchParams as jest.MockedFunction<any>;
 
-describe('PasswordResetPage Component', () => {
-  describe('Component Rendering', () => {
-    it('should render without crashing', () => {
-      expect(() => {
-        render(
-          <TestWrapper>
-            <PasswordResetPage />
-          </TestWrapper>
-        );
-      }).not.toThrow();
-    });
+const setSearchParams = (params: Record<string, string | undefined>) => {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined) sp.append(k, v);
+  });
+  useSearchParamsMock.mockReturnValue([sp, jest.fn()]);
+};
 
-    it('should show loading state initially', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+const baseAuth = () => ({
+  // State
+  user: null,
+  session: null,
+  isLoading: false,
+  isAuthenticated: false,
+  isRecoverySession: false,
+  // Methods
+  signIn: jest.fn().mockResolvedValue({ error: null }),
+  signUp: jest.fn().mockResolvedValue({ error: null }),
+  signOut: jest.fn().mockResolvedValue({ error: null }),
+  resetPassword: jest.fn().mockResolvedValue({ error: null }),
+  updatePassword: jest.fn().mockResolvedValue({ error: null }),
+  completePasswordRecovery: jest.fn(),
+  getToken: jest.fn().mockResolvedValue(null),
+  getUserId: jest.fn().mockReturnValue(null),
+}) as any;
 
-      // Should show some content (either loading or form)
-      expect(document.body).toHaveTextContent(/./); // Has some text content
-    });
+beforeEach(() => {
+  jest.clearAllMocks();
+  localStorage.clear();
+  // default: no relevant search params -> should be invalid
+  setSearchParams({});
+  useAuthMock.mockReturnValue(baseAuth());
+});
 
-    it('should have proper Bootstrap container structure', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const container = document.querySelector('.container');
-      expect(container).toBeInTheDocument();
-      expect(container).toHaveClass('mt-5');
-    });
-
-    it('should have responsive grid layout', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const row = document.querySelector('.row');
-      const col = document.querySelector('.col-md-6');
-      
-      expect(row).toBeInTheDocument();
-      expect(row).toHaveClass('justify-content-center');
-      expect(col).toBeInTheDocument();
-      expect(col).toHaveClass('col-lg-4');
-    });
-
-    it('should have card layout structure', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const card = document.querySelector('.card');
-      const cardBody = document.querySelector('.card-body');
-      
-      expect(card).toBeInTheDocument();
-      expect(cardBody).toBeInTheDocument();
-    });
+describe('PasswordResetPage', () => {
+  it('shows invalid reset link when no valid recovery indicators are present', async () => {
+    render(<PasswordResetPage />);
+    // Wait for effect to complete and show invalid card
+    await screen.findByText('Invalid Reset Link', undefined, { timeout: 5000 });
+    expect(
+      screen.getByText(/This password reset link is invalid or has expired/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Login' })).toHaveAttribute(
+      'href',
+      '/login'
+    );
   });
 
-  describe('Error State Display', () => {
-    it('should show error state when reset link is invalid', async () => {
-      // Temporarily override the mock to return empty params (no access_token)
-      const originalModule = jest.requireActual('react-router');
-      jest.doMock('react-router', () => ({
-        ...originalModule,
-        Navigate: ({ to }: { to: string }) => <div data-testid="navigate">{to}</div>,
-        useSearchParams: () => [new URLSearchParams(), jest.fn()],
-      }));
+  it('accepts recovery via URL tokens and shows reset form when setSession succeeds', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    useAuthMock.mockReturnValue(baseAuth());
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
 
-      // Re-import the component to get the new mock
-      const { PasswordResetPage: TestPasswordResetPage } = require('../PasswordResetPage');
+    render(<PasswordResetPage />);
 
-      render(
-        <TestWrapper>
-          <TestPasswordResetPage />
-        </TestWrapper>
-      );
+    // Wait for session check to finish
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
+    expect(localStorage.getItem('recovery_session')).toBe('true');
 
-      // Should render the component (basic check)
-      expect(document.body).toHaveTextContent(/./);
-    });
-
-    it('should have proper alert styling for errors', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      // Check if alerts use Bootstrap classes when present
-      const alerts = document.querySelectorAll('.alert');
-      alerts.forEach(alert => {
-        expect(alert).toHaveClass('alert');
-        expect(alert).toHaveAttribute('role', 'alert');
-      });
-    });
-
-    it('should show back to login button in error state', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      // Look for login-related links
-      const loginLinks = document.querySelectorAll('a[href*="login"], button');
-      expect(loginLinks.length).toBeGreaterThanOrEqual(0);
-    });
+    // Form visible
+    expect(screen.getByRole('button', { name: 'Update Password' })).toBeInTheDocument();
   });
 
-  describe('Form Elements', () => {
-    it('should have password input fields when valid', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+  it('shows invalid error when setSession fails for recovery URL', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    useAuthMock.mockReturnValue(baseAuth());
+    setSessionMock.mockResolvedValue({ data: null, error: { message: 'bad' } });
 
-      // Look for password inputs or placeholders that might indicate form presence
-      const forms = document.querySelectorAll('form');
-      const inputs = document.querySelectorAll('input[type="password"]');
-      const buttons = document.querySelectorAll('button[type="submit"]');
+    render(<PasswordResetPage />);
 
-      // At minimum, should have some interactive elements
-      expect(forms.length + inputs.length + buttons.length).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should have proper form controls with Bootstrap classes', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const formControls = document.querySelectorAll('.form-control');
-      const formLabels = document.querySelectorAll('.form-label');
-      const buttons = document.querySelectorAll('.btn');
-
-      // Check Bootstrap styling is applied when elements exist
-      formControls.forEach(control => {
-        expect(control).toHaveClass('form-control');
-      });
-
-      formLabels.forEach(label => {
-        expect(label).toHaveClass('form-label');
-      });
-
-      buttons.forEach(button => {
-        expect(button).toHaveClass('btn');
-      });
-    });
+    await screen.findByText('Invalid Reset Link', undefined, { timeout: 5000 });
+    expect(screen.getByText(/Invalid password reset link/i)).toBeInTheDocument();
   });
 
-  describe('Accessibility', () => {
-    it('should have proper semantic structure', async () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      // Wait for component to finish loading
-      await screen.findByText(/reset your password/i, {}, { timeout: 3000 });
-
-      // Check for semantic elements - should find form elements and headings
-      const headings = document.querySelectorAll('h1, h2, h3, h4, h5, h6, .card-title');
-      const buttons = document.querySelectorAll('button');
-      const formElements = document.querySelectorAll('input, form');
-
-      // Should have some semantic structure
-      expect(headings.length + buttons.length + formElements.length).toBeGreaterThan(0);
+  it('accepts recovery via isRecoverySession + session present', async () => {
+    setSearchParams({ recovery: 'true' });
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: true,
+      session: {} as any,
     });
 
-    it('should have proper button roles and accessibility', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const buttons = document.querySelectorAll('button');
-      buttons.forEach(button => {
-        // Buttons should have proper attributes
-        expect(button).toHaveAttribute('type');
-      });
-
-      const links = document.querySelectorAll('a');
-      links.forEach(link => {
-        if (link.getAttribute('role') === 'button') {
-          expect(link).toHaveAttribute('tabindex');
-        }
-      });
-    });
-
-    it('should have proper alert regions for messages', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const alerts = document.querySelectorAll('[role="alert"]');
-      alerts.forEach(alert => {
-        expect(alert).toHaveAttribute('role', 'alert');
-      });
-    });
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
+    expect(screen.getByRole('button', { name: 'Update Password' })).toBeInTheDocument();
   });
 
-  describe('Component Lifecycle', () => {
-    it('should handle component mount and unmount cleanly', () => {
-      const { unmount } = render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      expect(() => unmount()).not.toThrow();
+  it('accepts recovery via localStorage flag', async () => {
+    localStorage.setItem('recovery_session', 'true');
+    setSearchParams({ recovery: 'true' });
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: true,
+      session: null,
     });
 
-    it('should not cause memory leaks on unmount', () => {
-      const { unmount } = render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      // Component should unmount without errors
-      unmount();
-      expect(document.querySelector('.container')).not.toBeInTheDocument();
-    });
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
   });
 
-  describe('User Interaction', () => {
-    it('should handle click events without crashing', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+  it('validates mismatched passwords and too-short password', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
+    useAuthMock.mockReturnValue(baseAuth());
 
-      const buttons = document.querySelectorAll('button');
-      const links = document.querySelectorAll('a');
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
 
-      // Click events should not crash the component
-      buttons.forEach(button => {
-        expect(() => fireEvent.click(button)).not.toThrow();
-      });
+    const user = userEvent.setup();
 
-      links.forEach(link => {
-        expect(() => fireEvent.click(link)).not.toThrow();
-      });
-    });
+    // Mismatched
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'abcdef');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'abcdeg');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
+    expect(screen.getByText('Passwords do not match')).toBeInTheDocument();
 
-    it('should handle form submission attempts gracefully', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const forms = document.querySelectorAll('form');
-      forms.forEach(form => {
-        expect(() => fireEvent.submit(form)).not.toThrow();
-      });
-    });
+    // Too short
+    await user.clear(screen.getByPlaceholderText('Enter new password'));
+    await user.clear(screen.getByPlaceholderText('Confirm new password'));
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'abc');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
+    expect(
+      screen.getByText('Password must be at least 6 characters long')
+    ).toBeInTheDocument();
   });
 
-  describe('Visual Elements', () => {
-    it('should have consistent spacing with Bootstrap classes', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+  it('shows success and schedules redirect when updatePassword succeeds during recovery session', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
 
-      const spacingElements = document.querySelectorAll('[class*="mt-"], [class*="mb-"], [class*="pt-"], [class*="pb-"]');
-      expect(spacingElements.length).toBeGreaterThan(0);
+    const updatePassword = jest.fn().mockResolvedValue({ error: null });
+    const completePasswordRecovery = jest.fn();
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: true,
+      updatePassword,
+      completePasswordRecovery,
     });
 
-    it('should use proper Bootstrap button styling', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
 
-      const buttons = document.querySelectorAll('.btn');
-      buttons.forEach(button => {
-        expect(button).toHaveClass('btn');
-        // Should have at least one variant class
-        const hasVariant = Array.from(button.classList).some(cls => 
-          cls.includes('btn-primary') || cls.includes('btn-secondary') || cls.includes('btn-link')
-        );
-        expect(hasVariant).toBe(true);
-      });
-    });
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'strongpass');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'strongpass');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
 
-    it('should have proper loading indicators when present', () => {
-      render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
-
-      const spinners = document.querySelectorAll('.spinner-border, [role="status"]');
-      spinners.forEach(spinner => {
-        // Spinners should have proper accessibility attributes
-        if (spinner.hasAttribute('role')) {
-          expect(spinner).toHaveAttribute('role', 'status');
-        }
-      });
-    });
+    // Button shows loading then success alert appears
+    await screen.findByText(
+      'Password updated successfully! You can now use your new password to sign in.',
+      undefined,
+      { timeout: 5000 }
+    );
+    expect(completePasswordRecovery).toHaveBeenCalledTimes(1);
   });
 
-  describe('Component Integration', () => {
-    it('should work with React Router context', () => {
-      expect(() => {
-        render(
-          <TestWrapper>
-            <PasswordResetPage />
-          </TestWrapper>
-        );
-      }).not.toThrow();
+  it('renders success and Continue button when updatePassword succeeds and not a recovery session', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
+
+    const updatePassword = jest.fn().mockResolvedValue({ error: null });
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: false,
+      updatePassword,
     });
 
-    it('should handle auth context integration', () => {
-      // Component should render without auth context errors
-      const { container } = render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
 
-      expect(container).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'strongpass');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'strongpass');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
+
+    await screen.findByText(
+      'Password updated successfully! You can now use your new password to sign in.',
+      undefined,
+      { timeout: 5000 }
+    );
+    expect(screen.getByRole('button', { name: 'Continue to Shows' })).toHaveAttribute('href', '/shows');
+  });
+
+  it('shows backend error when updatePassword returns error', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
+
+    const updatePassword = jest.fn().mockResolvedValue({ error: { message: 'nope' } });
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: true,
+      updatePassword,
     });
 
-    it('should maintain component stability across re-renders', () => {
-      const { rerender } = render(
-        <TestWrapper>
-          <PasswordResetPage />
-        </TestWrapper>
-      );
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
 
-      // Re-rendering should not cause crashes
-      expect(() => {
-        rerender(
-          <TestWrapper>
-            <PasswordResetPage />
-          </TestWrapper>
-        );
-      }).not.toThrow();
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'strongpass');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'strongpass');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
+
+    await screen.findByText('nope', undefined, { timeout: 5000 });
+  });
+
+  it('shows unexpected error when updatePassword throws', async () => {
+    setSearchParams({ type: 'recovery', access_token: 'a', refresh_token: 'r' });
+    setSessionMock.mockResolvedValue({ data: {}, error: null });
+
+    const updatePassword = jest.fn().mockRejectedValue(new Error('boom'));
+    useAuthMock.mockReturnValue({
+      ...baseAuth(),
+      isRecoverySession: true,
+      updatePassword,
     });
+
+    render(<PasswordResetPage />);
+    await screen.findByText('Reset Your Password', undefined, { timeout: 5000 });
+
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Enter new password'), 'strongpass');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'strongpass');
+    await user.click(screen.getByRole('button', { name: 'Update Password' }));
+
+    await screen.findByText('An unexpected error occurred', undefined, { timeout: 5000 });
   });
 });

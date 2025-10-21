@@ -10,9 +10,27 @@ jest.mock('../../components/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
 }));
 
+// Mock RoleContext to avoid provider requirement inside Schedule
+jest.mock('../../contexts/RoleContext', () => ({
+  useRole: () => ({ hasPermission: () => true }),
+  PERMISSIONS: {
+    SHOW_CREATE: { resource: 'show', action: 'create', scope: 'own' },
+    CALENDAR_VIEW_ALL: { resource: 'calendar', action: 'view', scope: 'all' }
+  }
+}));
+
+// Mock calendarService to avoid async/data dependencies in Schedule
+jest.mock('../../services/calendarService', () => ({
+  calendarService: {
+    getEvents: jest.fn().mockResolvedValue({ data: [], error: null }),
+    getVenues: jest.fn().mockResolvedValue({ data: [], error: null }),
+    createEvent: jest.fn().mockResolvedValue({ data: { id: '1' }, error: null })
+  }
+}));
+
 // Import the route components
 import { contactsPage } from '../contacts';
-import { schedulePage } from '../schedule';
+import ScheduleCalendar from '../schedule';
 
 // Test wrapper
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -115,7 +133,7 @@ describe('Simple Route Components', () => {
       expect(() => {
         render(
           <TestWrapper>
-            {schedulePage.pageRoot}
+            <ScheduleCalendar />
           </TestWrapper>
         );
       }).not.toThrow();
@@ -124,28 +142,31 @@ describe('Simple Route Components', () => {
     it('should display schedule heading', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
-      expect(screen.getByText('Schedule')).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Schedule');
+      expect(screen.getByText('Schedule & Calendar')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('Schedule & Calendar');
     });
 
-    it('should show schedule description', () => {
+    it('should render calendar tab controls', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
-      expect(screen.getByText('View and manage your schedule here.')).toBeInTheDocument();
+      // Tab labels
+      expect(screen.getByRole('tab', { name: /Calendar/ })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Upcoming/ })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Today/ })).toBeInTheDocument();
     });
 
     it('should be wrapped in ProtectedRoute', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
@@ -155,7 +176,7 @@ describe('Simple Route Components', () => {
     it('should have proper Bootstrap container structure', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
@@ -164,82 +185,62 @@ describe('Simple Route Components', () => {
       expect(container).toHaveClass('mt-4');
     });
 
-    it('should have correct page configuration', () => {
-      expect(schedulePage.path).toBe('/schedule');
-      expect(schedulePage.name).toBe('Schedule');
-      expect(schedulePage.description).toBe('View and manage your schedule');
-      expect(schedulePage.showInNav).toBe(true);
-    });
-
     it('should have proper semantic structure', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
-      const heading = screen.getByRole('heading', { level: 1 });
-      const paragraph = screen.getByText('View and manage your schedule here.');
-
+      const heading = screen.getByRole('heading', { level: 4 });
       expect(heading).toBeInTheDocument();
-      expect(paragraph.tagName.toLowerCase()).toBe('p');
     });
 
     it('should be accessible', () => {
       render(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
       // Should have proper heading hierarchy
-      const heading = screen.getByRole('heading', { level: 1 });
-      expect(heading).toHaveAccessibleName('Schedule');
+      const heading = screen.getByRole('heading', { level: 4 });
+      expect(heading).toHaveAccessibleName('Schedule & Calendar');
     });
   });
 
   describe('Page Configuration Consistency', () => {
-    it('should have consistent page structure between routes', () => {
-      const pages = [contactsPage, schedulePage];
+    it('contacts page should have expected config shape', () => {
+      const page = contactsPage;
+      expect(page).toHaveProperty('path');
+      expect(page).toHaveProperty('name');
+      expect(page).toHaveProperty('pageRoot');
+      expect(page).toHaveProperty('description');
+      expect(page).toHaveProperty('showInNav');
 
-      pages.forEach(page => {
-        expect(page).toHaveProperty('path');
-        expect(page).toHaveProperty('name');
-        expect(page).toHaveProperty('pageRoot');
-        expect(page).toHaveProperty('description');
-        expect(page).toHaveProperty('showInNav');
-
-        expect(typeof page.path).toBe('string');
-        expect(typeof page.name).toBe('string');
-        expect(typeof page.description).toBe('string');
-        expect(typeof page.showInNav).toBe('boolean');
-        expect(React.isValidElement(page.pageRoot)).toBe(true);
-      });
+      expect(typeof page.path).toBe('string');
+      expect(typeof page.name).toBe('string');
+      expect(typeof page.description).toBe('string');
+      expect(typeof page.showInNav).toBe('boolean');
+      expect(React.isValidElement(page.pageRoot)).toBe(true);
     });
 
-    it('should have unique paths', () => {
-      const paths = [contactsPage.path, schedulePage.path];
-      const uniquePaths = new Set(paths);
-      
-      expect(uniquePaths.size).toBe(paths.length);
+    it('schedule should export a renderable component', () => {
+      expect(React.isValidElement(<ScheduleCalendar />)).toBe(true);
     });
 
-    it('should have navigation enabled for both pages', () => {
+    it('should have navigation enabled for contacts page', () => {
       expect(contactsPage.showInNav).toBe(true);
-      expect(schedulePage.showInNav).toBe(true);
     });
 
-    it('should have descriptive names', () => {
+    it('should have descriptive name and description for contacts page', () => {
       expect(contactsPage.name).toMatch(/^[A-Z]/); // Starts with capital
-      expect(schedulePage.name).toMatch(/^[A-Z]/); // Starts with capital
-      
       expect(contactsPage.description).toContain('contact');
-      expect(schedulePage.description).toContain('schedule');
     });
   });
 
   describe('Component Integration', () => {
-    it('should render both pages in sequence without conflicts', () => {
+    it('should render contacts then schedule in sequence without conflicts', () => {
       const { rerender } = render(
         <TestWrapper>
           {contactsPage.pageRoot}
@@ -250,15 +251,15 @@ describe('Simple Route Components', () => {
 
       rerender(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 
-      expect(screen.getByText('Schedule')).toBeInTheDocument();
+      expect(screen.getByText('Schedule & Calendar')).toBeInTheDocument();
       expect(screen.queryByText('Contacts')).not.toBeInTheDocument();
     });
 
-    it('should maintain component stability across re-renders', () => {
+    it('should maintain contacts component stability across re-renders', () => {
       const { rerender } = render(
         <TestWrapper>
           {contactsPage.pageRoot}
@@ -290,7 +291,7 @@ describe('Simple Route Components', () => {
   });
 
   describe('Bootstrap Styling', () => {
-    it('should use Bootstrap container classes correctly', () => {
+    it('contacts should use Bootstrap container classes correctly', () => {
       render(
         <TestWrapper>
           {contactsPage.pageRoot}
@@ -301,7 +302,7 @@ describe('Simple Route Components', () => {
       expect(container).toHaveClass('container', 'mt-4');
     });
 
-    it('should maintain consistent spacing across pages', () => {
+    it('should maintain consistent spacing across contacts and schedule pages', () => {
       const { rerender } = render(
         <TestWrapper>
           {contactsPage.pageRoot}
@@ -313,7 +314,7 @@ describe('Simple Route Components', () => {
 
       rerender(
         <TestWrapper>
-          {schedulePage.pageRoot}
+          <ScheduleCalendar />
         </TestWrapper>
       );
 

@@ -1,5 +1,8 @@
 import '@testing-library/jest-dom';
 
+// Use manual mock for Supabase across all tests
+jest.mock('@supabase/supabase-js');
+
 // Add TextEncoder/TextDecoder polyfill for Jest (required by React Router 7)
 const { TextEncoder, TextDecoder } = require('util');
 
@@ -12,14 +15,18 @@ if (!global.TextDecoder) {
 }
 
 // Mock environment variables for testing
-process.env.VITE_SUPABASE_URL = 'http://localhost:54321';
-process.env.VITE_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+process.env.VITE_SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'http://localhost:54321';
+process.env.VITE_SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
 
-// Mock import.meta.env for Vite environment variables in Jest
+// Determine DEV mode for tests: only true when NODE_ENV === 'development'
+const IS_DEV = (process.env.NODE_ENV || 'test') === 'development';
+
+// Mock import.meta.env for Vite environment variables in Jest (backwards compatibility)
 Object.defineProperty(globalThis, 'import', {
   value: {
     meta: {
       env: {
+        DEV: IS_DEV,
         VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
         VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
       }
@@ -27,6 +34,14 @@ Object.defineProperty(globalThis, 'import', {
   },
   configurable: true
 });
+
+// Also expose a stable global that our Babel plugin will replace import.meta.env with
+// @ts-ignore
+globalThis.__IMPORT_META_ENV__ = {
+  DEV: IS_DEV,
+  VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
+  VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
+};
 
 // Setup fake timers for testing real-time features
 beforeEach(() => {

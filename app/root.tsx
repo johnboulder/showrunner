@@ -68,9 +68,15 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     message = error.status === 404 ? '404' : 'Error';
     details =
       error.status === 404 ? 'The requested page could not be found.' : error.statusText || details;
-  } else if (import.meta.env.DEV && error && error instanceof Error) {
-    details = error.message;
-    stack = error.stack;
+  } else {
+    // Avoid using the `import.meta` token directly (Jest may run under CommonJS and throw).
+    const isDev = (typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'development') ||
+      !!(globalThis as any).__IMPORT_META_ENV__?.DEV;
+
+    if (isDev && error && error instanceof Error) {
+      details = error.message;
+      stack = error.stack;
+    }
   }
 
   return (

@@ -10,7 +10,7 @@ const mockSupabase = {
 };
 
 jest.mock('../../config/supabase', () => ({
-  supabase: mockSupabase
+  get supabase() { return mockSupabase; }
 }));
 
 import { showsService, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../showsService';
@@ -739,3 +739,4 @@ describe('ShowsService', () => {
     });
   });
 });
+

@@ -31,8 +31,8 @@ const mockAuthHelpers = {
 };
 
 jest.mock('../../config/supabase', () => ({
-  supabase: mockSupabase,
-  authHelpers: mockAuthHelpers
+  get supabase() { return mockSupabase; },
+  get authHelpers() { return mockAuthHelpers; }
 }));
 
 // Mock localStorage
@@ -660,3 +660,4 @@ describe('SupabaseAuthContext', () => {
     });
   });
 });
+

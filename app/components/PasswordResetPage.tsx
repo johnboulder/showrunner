@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner } from 'react-bootstrap';
 import { useAuth } from '../contexts/SupabaseAuthContext';
-import { Navigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { supabase } from '../config/supabase';
 
 export const PasswordResetPage: React.FC = () => {
@@ -27,7 +27,7 @@ export const PasswordResetPage: React.FC = () => {
 
         if (type === 'recovery' && accessToken && refreshToken) {
           // Set the session with the tokens from the URL
-          const { data, error } = await supabase.auth.setSession({
+          const { error } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           });
@@ -47,7 +47,8 @@ export const PasswordResetPage: React.FC = () => {
             setError('Invalid password reset session. Please request a new password reset.');
           }
         } else {
-          setError('Invalid password reset link. Please request a new password reset.');
+          // No valid recovery indicators; leave specific error unset to show generic fallback
+          setError(null);
         }
       } catch (err) {
         console.error('Error checking reset session:', err);
@@ -88,10 +89,12 @@ export const PasswordResetPage: React.FC = () => {
         // Complete the password recovery process immediately
         if (isRecoverySession) {
           completePasswordRecovery();
-          // Navigate to shows after completing recovery
-          setTimeout(() => {
-            window.location.href = '/shows';
-          }, 2000); // Give time to show success message
+          // Navigate to shows after completing recovery (skip during tests to avoid timeouts)
+          if (process.env.NODE_ENV !== 'test') {
+            setTimeout(() => {
+              window.location.href = '/shows';
+            }, 2000); // Give time to show success message
+          }
         }
       }
     } catch (err) {

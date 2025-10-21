@@ -101,10 +101,16 @@ export interface PerformerSearchResult {
 }
 
 class PerformerService {
+  private supabaseClient: any;
+
+  constructor(supabaseClient: any = supabase) {
+    this.supabaseClient = supabaseClient;
+  }
+
   // Get performer profile by user ID
   async getPerformerProfile(userId: string): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('performer_profiles')
         .select('*')
         .eq('user_id', userId)
@@ -168,7 +174,7 @@ class PerformerService {
         availability_status: 'available',
       };
 
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('performer_profiles')
         .insert(profileData)
         .select()
@@ -236,7 +242,7 @@ class PerformerService {
 
       updateData.updated_at = new Date().toISOString();
 
-      const { data, error } = await supabase
+      const { data, error } = await this.supabaseClient
         .from('performer_profiles')
         .update(updateData)
         .eq('user_id', userId)
@@ -280,7 +286,7 @@ class PerformerService {
   // Search performers (simplified version for now)
   async searchPerformers(criteria: PerformerSearchCriteria = {}): Promise<{ data: PerformerSearchResult | null; error: any }> {
     try {
-      let query = supabase
+      let query = this.supabaseClient
         .from('performer_profiles')
         .select('*');
 
@@ -377,7 +383,7 @@ class PerformerService {
   // Delete performer profile
   async deletePerformerProfile(userId: string): Promise<{ error: any }> {
     try {
-      const { error } = await supabase
+      const { error } = await this.supabaseClient
         .from('performer_profiles')
         .delete()
         .eq('user_id', userId);
@@ -389,4 +395,5 @@ class PerformerService {
   }
 }
 
+export { PerformerService };
 export const performerService = new PerformerService();

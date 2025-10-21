@@ -8,8 +8,7 @@ import {
   Form,
   Alert,
   Spinner,
-  InputGroup,
-  Badge
+  InputGroup
 } from 'react-bootstrap';
 import { ProtectedRoute } from '../components/ProtectedRoute';
 import { PerformerProfileCard } from '../components/PerformerProfileCard';
@@ -43,7 +42,7 @@ const PerformersDirectory: React.FC = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
-  const fetchPerformers = async () => {
+  const fetchPerformers = async (overridePage?: number) => {
     setLoading(true);
     try {
       const criteria: PerformerSearchCriteria = {
@@ -55,7 +54,7 @@ const PerformersDirectory: React.FC = () => {
           min: priceRange.min ? parseFloat(priceRange.min) : undefined,
           max: priceRange.max ? parseFloat(priceRange.max) : undefined,
         } : undefined,
-        page,
+        page: overridePage ?? page,
         limit: 12,
         sortBy: 'createdAt',
         sortOrder: 'desc'
@@ -153,11 +152,13 @@ const PerformersDirectory: React.FC = () => {
   }, [page, selectedSpecialties, selectedExperience, locationFilter, priceRange, availabilityFilter]);
 
   const handleSearch = () => {
-    setPage(1);
-    fetchPerformers();
+    if (page !== 1) {
+      setPage(1);
+    } else {
+      fetchPerformers(1);
+    }
   };
 
-  const canViewPerformers = hasPermission(PERMISSIONS.PERFORMER_PROFILES_VIEW) || hasPermission(PERMISSIONS.USER_MANAGEMENT);
 
   const content = (
     <Container className="mt-4">
@@ -167,7 +168,7 @@ const PerformersDirectory: React.FC = () => {
             <Card.Header className="d-flex justify-content-between align-items-center">
               <h4 className="mb-0">Performer Directory</h4>
               <div>
-                <Button variant="outline-primary" size="sm" onClick={fetchPerformers} className="me-2">
+                <Button variant="outline-primary" size="sm" onClick={() => fetchPerformers()} className="me-2">
                   Refresh
                 </Button>
                 <Button variant="outline-secondary" size="sm" onClick={clearFilters}>

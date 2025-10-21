@@ -5,13 +5,16 @@ import { useAuth } from '../../contexts/SupabaseAuthContext';
 import { useRole } from '../../contexts/RoleContext';
 
 // Mock the contexts and config
-jest.mock('../../contexts/SupabaseAuthContext');
-jest.mock('../../contexts/RoleContext');
+jest.mock('../../contexts/SupabaseAuthContext', () => ({
+  useAuth: jest.fn()
+}));
+jest.mock('../../contexts/RoleContext', () => ({
+  useRole: jest.fn()
+}));
+
+// Inline supabase config mock to avoid referencing variables before initialization
 jest.mock('../../config/supabase', () => ({
-  supabase: {
-    auth: {},
-    from: jest.fn()
-  },
+  supabase: { auth: {}, from: jest.fn() },
   authHelpers: {}
 }));
 jest.mock('../../components/ProtectedRoute', () => {
@@ -26,6 +29,9 @@ const mockUseRole = useRole as jest.MockedFunction<typeof useRole>;
 describe('Profile Route', () => {
   beforeEach(() => {
     // Default mock implementations
+    mockUseAuth.mockReset();
+    mockUseRole.mockReset();
+
     mockUseAuth.mockReturnValue({
       user: {
         id: 'test-user-id',
@@ -44,7 +50,7 @@ describe('Profile Route', () => {
       completePasswordRecovery: jest.fn(),
       getToken: jest.fn(),
       getUserId: jest.fn()
-    });
+    } as any);
 
     mockUseRole.mockReturnValue({
       role: 'producer',
@@ -60,7 +66,7 @@ describe('Profile Route', () => {
       isModerator: false,
       isProducer: true,
       isPerformer: false
-    });
+    } as any);
   });
 
   describe('Page Structure', () => {
@@ -122,7 +128,7 @@ describe('Profile Route', () => {
         completePasswordRecovery: jest.fn(),
         getToken: jest.fn(),
         getUserId: jest.fn()
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -145,7 +151,7 @@ describe('Profile Route', () => {
         completePasswordRecovery: jest.fn(),
         getToken: jest.fn(),
         getUserId: jest.fn()
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -180,7 +186,7 @@ describe('Profile Route', () => {
         isModerator: false,
         isProducer: false,
         isPerformer: false
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -205,7 +211,7 @@ describe('Profile Route', () => {
         isModerator: true,
         isProducer: false,
         isPerformer: false
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -230,7 +236,7 @@ describe('Profile Route', () => {
         isModerator: false,
         isProducer: false,
         isPerformer: true
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -284,7 +290,7 @@ describe('Profile Route', () => {
         isModerator: false,
         isProducer: false,
         isPerformer: false
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -315,7 +321,7 @@ describe('Profile Route', () => {
         isModerator: true,
         isProducer: false,
         isPerformer: false
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -346,7 +352,7 @@ describe('Profile Route', () => {
         isModerator: false,
         isProducer: false,
         isPerformer: true
-      });
+      } as any);
 
       render(<Profile />);
 
@@ -401,7 +407,7 @@ describe('Profile Route', () => {
         isModerator: false,
         isProducer: true,
         isPerformer: false
-      });
+      } as any);
 
       render(<Profile />);
 
