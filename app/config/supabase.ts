@@ -1,16 +1,34 @@
 import { createClient } from '@supabase/supabase-js'
 
-// Resolve Vite-like environment in both app and Jest
-function resolveEnv() {
-  // Prefer a real import.meta.env provided on globalThis by test setup or Vite
-  const viteEnv = (globalThis as any)?.import?.meta?.env as Record<string, any> | undefined;
-  // If no env object is available, return empty to trigger defaults
-  return viteEnv ?? {};
+// Safely read Vite env vars without dynamically accessing import.meta.env
+function readViteVarDirect(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
+  try {
+    // Access properties directly so Vite can statically analyze
+    if (key === 'VITE_SUPABASE_URL') return (import.meta as any).env?.VITE_SUPABASE_URL;
+    if (key === 'VITE_SUPABASE_ANON_KEY') return (import.meta as any).env?.VITE_SUPABASE_ANON_KEY;
+  } catch {
+    // Not in a context that supports import.meta
+  }
+  return undefined;
 }
 
-const env = resolveEnv();
-const supabaseUrl = env.VITE_SUPABASE_URL || 'http://localhost:3001'
-const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
+// Fallbacks: Jest provides globalThis.import.meta.env; Node SSR can use process.env
+function readEnv(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
+  return (
+    readViteVarDirect(key) ||
+    (globalThis as any)?.import?.meta?.env?.[key] ||
+    (typeof process !== 'undefined' ? (process.env as any)?.[key] : undefined)
+  );
+}
+
+const supabaseUrl = readEnv('VITE_SUPABASE_URL') || 'http://localhost:3001'
+const supabaseAnonKey = readEnv('VITE_SUPABASE_ANON_KEY') || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
+
+if (!readEnv('VITE_SUPABASE_URL') || !readEnv('VITE_SUPABASE_ANON_KEY')) {
+  // Help diagnose misconfiguration during local dev
+  // Using console.warn rather than throwing to avoid breaking tests/builds
+  console.warn('[supabase] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY; using fallback defaults.');
+}
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {

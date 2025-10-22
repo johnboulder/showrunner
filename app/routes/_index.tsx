@@ -10,6 +10,15 @@ export default function Home() {
     navigate('/login');
   };
 
+  // Wait for auth to initialize to avoid UI mismatch
+  if (isLoading) {
+    return (
+      <Container className="mt-5 text-center">
+        <p>Loading...</p>
+      </Container>
+    );
+  }
+
   // If user has a recovery session, redirect to password reset
   if (isRecoverySession) {
     navigate('/auth/reset-password?recovery=true');

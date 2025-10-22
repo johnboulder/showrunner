@@ -26,3 +26,12 @@ body {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   border-color: #0d6efd;
 }
+
+/* Fix: Tailwind's `.collapse { visibility: collapse; }` conflicts with Bootstrap navbar collapse */
+/* Ensure navbar content is visible on >= lg and when expanded */
+.navbar-collapse,
+.navbar-collapse.collapse,
+.navbar-collapse.collapse.show,
+.navbar-collapse.collapsing {
+  visibility: visible !important;
+}
