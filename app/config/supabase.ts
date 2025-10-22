@@ -4,8 +4,8 @@ import { createClient } from '@supabase/supabase-js'
 function readViteVarDirect(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
   try {
     // Access properties directly so Vite can statically analyze
-    if (key === 'VITE_SUPABASE_URL') return (import.meta as any).env?.VITE_SUPABASE_URL;
-    if (key === 'VITE_SUPABASE_ANON_KEY') return (import.meta as any).env?.VITE_SUPABASE_ANON_KEY;
+    if (key === 'VITE_SUPABASE_URL') return import.meta.env.VITE_SUPABASE_URL;
+    if (key === 'VITE_SUPABASE_ANON_KEY') return import.meta.env.VITE_SUPABASE_ANON_KEY;
   } catch {
     // Not in a context that supports import.meta
   }
@@ -21,13 +21,11 @@ function readEnv(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | 
   );
 }
 
-const supabaseUrl = readEnv('VITE_SUPABASE_URL') || 'http://localhost:3001'
-const supabaseAnonKey = readEnv('VITE_SUPABASE_ANON_KEY') || 'your-super-secret-jwt-token-with-at-least-32-characters-long'
+const supabaseUrl = readEnv('VITE_SUPABASE_URL');
+const supabaseAnonKey = readEnv('VITE_SUPABASE_ANON_KEY');
 
-if (!readEnv('VITE_SUPABASE_URL') || !readEnv('VITE_SUPABASE_ANON_KEY')) {
-  // Help diagnose misconfiguration during local dev
-  // Using console.warn rather than throwing to avoid breaking tests/builds
-  console.warn('[supabase] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY; using fallback defaults.');
+if (!supabaseUrl || !supabaseAnonKey) {
+  throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY. Add them to .env.local (or your environment) and restart the dev server.');
 }
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {

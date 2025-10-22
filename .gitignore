@@ -1,5 +1,8 @@
 .DS_Store
 /node_modules/
+/coverage/
+jest-output.json
+tsconfig.tsbuildinfo
 
 # React Router
 /.react-router/

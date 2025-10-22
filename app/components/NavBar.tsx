@@ -2,11 +2,18 @@ import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootst
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../contexts/SupabaseAuthContext';
 import { useRole, PERMISSIONS } from '../contexts/RoleContext';
+import React from 'react';
 
 export function NavBar() {
   const location = useLocation();
-  const { user, isAuthenticated, signIn, signOut, isLoading } = useAuth();
+  const { user, isAuthenticated, signOut, isLoading } = useAuth();
   const { role, hasPermission, isAdmin, isModerator } = useRole();
+
+  // Control collapse/expand to avoid Tailwind .collapse conflicts
+  const [expanded, setExpanded] = React.useState<boolean>(false);
+
+  const handleToggle = () => setExpanded(prev => !prev);
+  const closeMenu = () => setExpanded(false);
 
   const handleSignOut = async () => {
     try {
@@ -40,44 +47,44 @@ export function NavBar() {
   };
 
   return (
-    <Navbar bg="dark" variant="dark" expand="lg" className="mb-4">
+    <Navbar bg="dark" variant="dark" expand="lg" className="mb-4" expanded={expanded} onToggle={handleToggle}>
       <Container>
-        <Navbar.Brand as={Link} to={isAuthenticated ? '/shows' : '/'}>
+        <Navbar.Brand as={Link} to={isAuthenticated ? '/shows' : '/'} onClick={closeMenu}>
           Showrunner
         </Navbar.Brand>
-        <Navbar.Toggle aria-controls="basic-navbar-nav" />
+        <Navbar.Toggle aria-controls="basic-navbar-nav" data-testid="navbar-toggle" aria-label="Toggle navigation" />
         <Navbar.Collapse id="basic-navbar-nav">
           {isAuthenticated && (
             <Nav className="me-auto">
-              <Nav.Link as={Link} to="/shows" active={location.pathname === '/shows'}>
+              <Nav.Link as={Link} to="/shows" active={location.pathname === '/shows'} onClick={closeMenu}>
                 Shows
               </Nav.Link>
-              <Nav.Link as={Link} to="/schedule" active={location.pathname === '/schedule'}>
+              <Nav.Link as={Link} to="/schedule" active={location.pathname === '/schedule'} onClick={closeMenu}>
                 Schedule
               </Nav.Link>
-              <Nav.Link as={Link} to="/contacts" active={location.pathname === '/contacts'}>
+              <Nav.Link as={Link} to="/contacts" active={location.pathname === '/contacts'} onClick={closeMenu}>
                 Contacts
               </Nav.Link>
               
               {/* Role-based navigation items */}
               {hasPermission(PERMISSIONS.PERFORMER_PROFILES_VIEW) && (
-                <Nav.Link as={Link} to="/performers" active={location.pathname === '/performers'}>
+                <Nav.Link as={Link} to="/performers" active={location.pathname === '/performers'} onClick={closeMenu}>
                   Performers
                 </Nav.Link>
               )}
               
               {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
-                <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'}>
+                <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'} onClick={closeMenu}>
                   User Management
                 </Nav.Link>
               )}
               
-              <Nav.Link as={Link} to="/profile" active={location.pathname === '/profile'}>
+              <Nav.Link as={Link} to="/profile" active={location.pathname === '/profile'} onClick={closeMenu}>
                 Profile
               </Nav.Link>
               
               {/* Temporary demo link */}
-              <Nav.Link as={Link} to="/role-demo" active={location.pathname === '/role-demo'}>
+              <Nav.Link as={Link} to="/role-demo" active={location.pathname === '/role-demo'} onClick={closeMenu}>
                 Role Demo
               </Nav.Link>
             </Nav>
@@ -92,8 +99,8 @@ export function NavBar() {
                   </Badge>
                 </Nav>
                 
-                <NavDropdown title={getUserDisplayName()} id="user-dropdown">
-                  <NavDropdown.Item as={Link} to="/profile">
+                <NavDropdown title={getUserDisplayName()} id="user-dropdown" onClick={closeMenu}>
+                  <NavDropdown.Item as={Link} to="/profile" onClick={closeMenu}>
                     Profile Settings
                   </NavDropdown.Item>
                   
@@ -104,19 +111,19 @@ export function NavBar() {
                       <NavDropdown.Header>Administration</NavDropdown.Header>
                       
                       {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
-                        <NavDropdown.Item as={Link} to="/admin/users">
+                        <NavDropdown.Item as={Link} to="/admin/users" onClick={closeMenu}>
                           User Management
                         </NavDropdown.Item>
                       )}
                       
                       {hasPermission(PERMISSIONS.SHOW_MANAGE_ALL) && (
-                        <NavDropdown.Item as={Link} to="/admin/shows">
+                        <NavDropdown.Item as={Link} to="/admin/shows" onClick={closeMenu}>
                           All Shows Management
                         </NavDropdown.Item>
                       )}
                       
                       {hasPermission(PERMISSIONS.PERFORMER_PROFILES_MANAGE) && (
-                        <NavDropdown.Item as={Link} to="/admin/performers">
+                        <NavDropdown.Item as={Link} to="/admin/performers" onClick={closeMenu}>
                           Performer Management
                         </NavDropdown.Item>
                       )}
@@ -124,7 +131,7 @@ export function NavBar() {
                   )}
                   
                   <NavDropdown.Divider />
-                  <NavDropdown.Item onClick={handleSignOut}>Sign Out</NavDropdown.Item>
+                  <NavDropdown.Item onClick={async () => { await handleSignOut(); closeMenu(); }}>Sign Out</NavDropdown.Item>
                 </NavDropdown>
               </>
             ) : (

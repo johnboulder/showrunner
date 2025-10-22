@@ -51,33 +51,35 @@ describe('Supabase Configuration', () => {
       );
     });
 
-    it('should fallback to default values when env vars are not set', async () => {
-      // Mock empty env - temporarily override the global mock
+    it('should throw when env vars are not set', async () => {
+      // Clear env provided via import.meta.env and stable fallback used by our Babel plugin
       const originalImport = (globalThis as any).import;
+      const originalStable = (globalThis as any).__IMPORT_META_ENV__;
       Object.defineProperty(globalThis, 'import', {
         value: { meta: { env: {} } },
         configurable: true,
         writable: true
       });
+      delete (globalThis as any).__IMPORT_META_ENV__;
+
+      // Also clear process.env for these keys
+      delete (process.env as any).VITE_SUPABASE_URL;
+      delete (process.env as any).VITE_SUPABASE_ANON_KEY;
 
       // Reset modules so supabase.ts re-evaluates with empty env
       jest.resetModules();
-      const freshConfig = await import('../supabase');
 
-      const { createClient } = require('@supabase/supabase-js');
+      await expect(import('../supabase')).rejects.toThrow('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY');
       
-      expect(createClient).toHaveBeenCalledWith(
-        'http://localhost:3001',
-        'your-super-secret-jwt-token-with-at-least-32-characters-long',
-        expect.any(Object)
-      );
-      
-      // Restore original import mock
+      // Restore original import/meta and stable fallback
       Object.defineProperty(globalThis, 'import', {
         value: originalImport,
         configurable: true,
         writable: true
       });
+      if (originalStable) {
+        (globalThis as any).__IMPORT_META_ENV__ = originalStable;
+      }
     });
 
     it('should export supabase client', () => {

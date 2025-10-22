@@ -24,6 +24,20 @@ Install the dependencies:
 npm install
 ```
 
+### Environment Setup
+
+1) Copy the example env file and fill in your Supabase credentials:
+
+```bash
+copy .env.example .env.local
+```
+
+Set the following (from your Supabase project settings):
+- VITE_SUPABASE_URL
+- VITE_SUPABASE_ANON_KEY
+
+Note: The app now fails fast at startup if these are missing to avoid confusing runtime errors.
+
 ### Development
 
 Start the development server with HMR:

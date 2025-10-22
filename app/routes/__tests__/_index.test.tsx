@@ -2,7 +2,7 @@
 // Tests written first, implementation follows
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import Home from '../_index';
@@ -100,7 +100,7 @@ describe('Home Route', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/login');
     });
 
-    it('should show loading state on sign in button', () => {
+    it('should render loading state for unauthenticated users', () => {
       mockAuth.isLoading = true;
 
       render(
@@ -109,9 +109,10 @@ describe('Home Route', () => {
         </TestWrapper>
       );
 
-      const signInButton = screen.getByRole('button', { name: 'Signing in...' });
-      expect(signInButton).toBeInTheDocument();
-      expect(signInButton).toBeDisabled();
+      // Component shows a global loading placeholder instead of the sign-in button
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Signing in...' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sign In to Get Started' })).not.toBeInTheDocument();
     });
 
     it('should have proper responsive layout classes', () => {
@@ -348,8 +349,9 @@ describe('Home Route', () => {
         </TestWrapper>
       );
 
-      expect(screen.getByText('Signing in...')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Signing in...' })).toBeDisabled();
+      // Component shows a global loading placeholder instead of the sign-in button
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Signing in...' })).not.toBeInTheDocument();
     });
   });
 
@@ -459,9 +461,10 @@ describe('Home Route', () => {
         </TestWrapper>
       );
 
-      const signInButton = screen.getByRole('button', { name: 'Signing in...' });
-      expect(signInButton).toBeDisabled();
-      expect(signInButton).toHaveAttribute('disabled');
+      // Component shows a global loading placeholder instead of the sign-in button
+      const loading = screen.getByText('Loading...');
+      expect(loading).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Signing in...' })).not.toBeInTheDocument();
     });
   });
 
@@ -565,3 +568,4 @@ describe('Home Route', () => {
     });
   });
 });
+
