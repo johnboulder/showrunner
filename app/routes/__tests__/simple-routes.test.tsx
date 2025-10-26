@@ -58,18 +58,20 @@ describe('Simple Route Components', () => {
         </TestWrapper>
       );
 
-      expect(screen.getByText('Contacts')).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Contacts');
+      expect(screen.getByText('Contacts Management')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('Contacts Management');
     });
 
-    it('should show contacts description', () => {
+    it('should show contacts page elements', () => {
       render(
         <TestWrapper>
           {contactsPage.pageRoot}
         </TestWrapper>
       );
 
-      expect(screen.getByText('Manage your contacts here.')).toBeInTheDocument();
+      // Check for key UI elements instead of specific description text
+      expect(screen.getByText('Add Contact')).toBeInTheDocument();
+      expect(screen.getByText('Refresh')).toBeInTheDocument();
     });
 
     it('should be wrapped in ProtectedRoute', () => {
@@ -97,7 +99,7 @@ describe('Simple Route Components', () => {
     it('should have correct page configuration', () => {
       expect(contactsPage.path).toBe('/contacts');
       expect(contactsPage.name).toBe('Contacts');
-      expect(contactsPage.description).toBe('Manage your contacts');
+      expect(contactsPage.description).toBe('Manage your contacts and communication history');
       expect(contactsPage.showInNav).toBe(true);
     });
 
@@ -108,11 +110,9 @@ describe('Simple Route Components', () => {
         </TestWrapper>
       );
 
-      const heading = screen.getByRole('heading', { level: 1 });
-      const paragraph = screen.getByText('Manage your contacts here.');
-
+      const heading = screen.getByRole('heading', { level: 4 });
       expect(heading).toBeInTheDocument();
-      expect(paragraph.tagName.toLowerCase()).toBe('p');
+      expect(heading).toHaveTextContent('Contacts Management');
     });
 
     it('should be accessible', () => {
@@ -123,8 +123,8 @@ describe('Simple Route Components', () => {
       );
 
       // Should have proper heading hierarchy
-      const heading = screen.getByRole('heading', { level: 1 });
-      expect(heading).toHaveAccessibleName('Contacts');
+      const heading = screen.getByRole('heading', { level: 4 });
+      expect(heading).toHaveAccessibleName('Contacts Management');
     });
   });
 
@@ -247,7 +247,7 @@ describe('Simple Route Components', () => {
         </TestWrapper>
       );
 
-      expect(screen.getByText('Contacts')).toBeInTheDocument();
+      expect(screen.getByText('Contacts Management')).toBeInTheDocument();
 
       rerender(
         <TestWrapper>
@@ -256,7 +256,7 @@ describe('Simple Route Components', () => {
       );
 
       expect(screen.getByText('Schedule & Calendar')).toBeInTheDocument();
-      expect(screen.queryByText('Contacts')).not.toBeInTheDocument();
+      expect(screen.queryByText('Contacts Management')).not.toBeInTheDocument();
     });
 
     it('should maintain contacts component stability across re-renders', () => {
@@ -266,8 +266,8 @@ describe('Simple Route Components', () => {
         </TestWrapper>
       );
 
-      const initialHeading = screen.getByRole('heading', { level: 1 });
-      expect(initialHeading).toHaveTextContent('Contacts');
+      const initialHeading = screen.getByRole('heading', { level: 4 });
+      expect(initialHeading).toHaveTextContent('Contacts Management');
 
       rerender(
         <TestWrapper>
@@ -275,8 +275,8 @@ describe('Simple Route Components', () => {
         </TestWrapper>
       );
 
-      const rerenderedHeading = screen.getByRole('heading', { level: 1 });
-      expect(rerenderedHeading).toHaveTextContent('Contacts');
+      const rerenderedHeading = screen.getByRole('heading', { level: 4 });
+      expect(rerenderedHeading).toHaveTextContent('Contacts Management');
     });
 
     it('should handle unmounting cleanly', () => {

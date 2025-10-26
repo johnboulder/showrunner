@@ -336,7 +336,7 @@ class PerformerService {
       }
 
       // Transform data
-      const performers: PerformerProfile[] = (data || []).map(item => ({
+      const performers: PerformerProfile[] = (data || []).map((item: any) => ({
         id: item.id,
         userId: item.user_id,
         stageName: item.stage_name,

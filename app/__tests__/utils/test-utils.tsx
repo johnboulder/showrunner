@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from 'react';
-import { render, RenderOptions } from '@testing-library/react';
+import { render, type RenderOptions } from '@testing-library/react';
 import { jest } from '@jest/globals';
 import type { Role } from '../../services/roleService';
 

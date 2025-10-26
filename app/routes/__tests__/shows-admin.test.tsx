@@ -10,8 +10,19 @@ jest.mock('../../services/showsService', () => ({
   showsService: {
     getShows: jest.fn(),
     createShow: jest.fn(),
+    updateShow: jest.fn(),
+    deleteShow: jest.fn(),
     getShowInstances: jest.fn(),
     createShowInstance: jest.fn(),
+    updateShowInstance: jest.fn(),
+    deleteShowInstance: jest.fn(),
+    getShowsWithFilters: jest.fn(),
+    getShowInstancesEnhanced: jest.fn(),
+    getVenues: jest.fn(),
+    getShowAnalytics: jest.fn(),
+    assignPerformer: jest.fn(),
+    updateInstanceStatus: jest.fn(),
+    recordTicketSales: jest.fn(),
   },
 }));
 
@@ -81,7 +92,7 @@ describe('Shows and Admin Routes', () => {
     describe('Component Rendering', () => {
       it('should render loading state initially', () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockImplementation(() => new Promise(() => {})); // Never resolves
+        showsService.getShowsWithFilters.mockImplementation(() => new Promise(() => {})); // Never resolves
 
         render(
           <TestWrapper>
@@ -94,7 +105,7 @@ describe('Shows and Admin Routes', () => {
 
       it('should have proper page structure', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockResolvedValue({
+        showsService.getShowsWithFilters.mockResolvedValue({
           data: [],
           error: null
         });
@@ -106,8 +117,8 @@ describe('Shows and Admin Routes', () => {
         );
 
         await waitFor(() => {
-          expect(screen.getByText('My Shows')).toBeInTheDocument();
-          expect(screen.getByText('+ Create New Show')).toBeInTheDocument();
+          expect(screen.getByText('Show Management')).toBeInTheDocument();
+          expect(screen.getByText('Create New Show')).toBeInTheDocument();
         });
       });
 
@@ -117,7 +128,7 @@ describe('Shows and Admin Routes', () => {
           { id: '1', title: 'Test Show 1', description: 'Description 1', created_at: '2023-01-01' },
           { id: '2', title: 'Test Show 2', description: 'Description 2', created_at: '2023-01-02' },
         ];
-        showsService.getShows.mockResolvedValue({
+        showsService.getShowsWithFilters.mockResolvedValue({
           data: mockShows,
           error: null
         });
@@ -138,7 +149,7 @@ describe('Shows and Admin Routes', () => {
     describe('Error Handling', () => {
       it('should display error when shows fail to load', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockResolvedValue({
+        showsService.getShowsWithFilters.mockResolvedValue({
           data: null,
           error: { message: 'Failed to fetch shows' }
         });
@@ -156,7 +167,7 @@ describe('Shows and Admin Routes', () => {
 
       it('should handle service exceptions', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockRejectedValue(new Error('Network error'));
+        showsService.getShowsWithFilters.mockRejectedValue(new Error('Network error'));
 
         render(
           <TestWrapper>
@@ -164,8 +175,13 @@ describe('Shows and Admin Routes', () => {
           </TestWrapper>
         );
 
+        // Wait for loading to complete and error to be displayed
         await waitFor(() => {
-          expect(screen.getByText('Failed to load shows')).toBeInTheDocument();
+          expect(screen.queryByText('Loading shows...')).not.toBeInTheDocument();
+        });
+        
+        await waitFor(() => {
+          expect(screen.getByText('Failed to apply filters')).toBeInTheDocument();
         });
       });
     });
@@ -173,7 +189,7 @@ describe('Shows and Admin Routes', () => {
     describe('Show Creation', () => {
       it('should open create modal when button clicked', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
+        showsService.getShowsWithFilters.mockResolvedValue({ data: [], error: null });
 
         render(
           <TestWrapper>
@@ -182,16 +198,16 @@ describe('Shows and Admin Routes', () => {
         );
 
         await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
+          fireEvent.click(screen.getByRole('button', { name: 'Create New Show' }));
         });
 
-        expect(screen.getByText('+ Create New Show')).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
         expect(screen.getByPlaceholderText('Enter show title')).toBeInTheDocument();
       });
 
       it('should create show with valid data', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
+        showsService.getShowsWithFilters.mockResolvedValue({ data: [], error: null });
         showsService.createShow.mockResolvedValue({
           data: { id: 'new-show-id', title: 'New Show' },
           error: null
@@ -204,7 +220,7 @@ describe('Shows and Admin Routes', () => {
         );
 
         await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
+          fireEvent.click(screen.getByText('Create New Show'));
         });
 
         const titleInput = screen.getByPlaceholderText('Enter show title');
@@ -216,14 +232,21 @@ describe('Shows and Admin Routes', () => {
         await waitFor(() => {
           expect(showsService.createShow).toHaveBeenCalledWith({
             title: 'New Show',
-            description: undefined
+            description: undefined,
+            category: 'other',
+            genre: '',
+            duration_minutes: undefined,
+            venue_requirements: [],
+            ticket_price: undefined,
+            max_capacity: undefined,
+            status: 'draft'
           });
         });
       });
 
       it('should handle show creation errors', async () => {
         const { showsService } = require('../../services/showsService');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
+        showsService.getShowsWithFilters.mockResolvedValue({ data: [], error: null });
         showsService.createShow.mockResolvedValue({
           data: null,
           error: { message: 'Creation failed' }
@@ -236,7 +259,7 @@ describe('Shows and Admin Routes', () => {
         );
 
         await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
+          fireEvent.click(screen.getByRole('button', { name: 'Create New Show' }));
         });
 
         const titleInput = screen.getByPlaceholderText('Enter show title');
@@ -257,7 +280,7 @@ describe('Shows and Admin Routes', () => {
         const mockShows = [
           { id: 'show-1', title: 'Test Show', description: 'Test', created_at: '2023-01-01' }
         ];
-        showsService.getShows.mockResolvedValue({ data: mockShows, error: null });
+        showsService.getShowsWithFilters.mockResolvedValue({ data: mockShows, error: null });
 
         render(
           <TestWrapper>
