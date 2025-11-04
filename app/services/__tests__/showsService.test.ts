@@ -20,7 +20,7 @@ const createMockShow = (overrides: Partial<Show> = {}): Show => ({
   id: 'show-123',
   user_id: 'user-456',
   title: 'Test Show',
-  description: 'A test show description',
+  notes: 'A test show notes',
   status: 'active',
   created_at: '2023-01-01T00:00:00Z',
   updated_at: '2023-01-01T00:00:00Z',
@@ -149,7 +149,7 @@ describe('ShowsService', () => {
       it('should create a new show with authenticated user', async () => {
         const createData: CreateShowData = {
           title: 'New Show',
-          description: 'A brand new show'
+          notes: 'A brand new show'
         };
 
         const mockCreatedShow = createMockShow(createData);
@@ -184,7 +184,7 @@ describe('ShowsService', () => {
 
         const createData: CreateShowData = {
           title: 'New Show',
-          description: 'A brand new show'
+          notes: 'A brand new show'
         };
 
         const result = await showsService.createShow(createData);
@@ -224,7 +224,7 @@ describe('ShowsService', () => {
 
         const mockCreatedShow = createMockShow({
           ...createData,
-          description: undefined
+          notes: undefined
         });
         
         mockSingle.mockResolvedValueOnce({
@@ -259,7 +259,7 @@ describe('ShowsService', () => {
         const showId = 'show-123';
         const updateData = {
           title: 'Updated Show Title',
-          description: 'Updated description'
+          notes: 'Updated description'
         };
 
         const mockUpdatedShow = createMockShow({
@@ -677,7 +677,7 @@ describe('ShowsService', () => {
     it('should handle malformed show data gracefully', async () => {
       const createData: CreateShowData = {
         title: '', // Empty title
-        description: 'A' // Very short description
+        notes: 'A' // Very short notes
       };
 
       // Service should still attempt to create, database will handle validation

@@ -202,7 +202,7 @@ describe('Shows and Admin Routes', () => {
         });
 
         expect(screen.getByRole('dialog')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Enter show title')).toBeInTheDocument();
+        expect(screen.getByRole('textbox', { name: /title/i })).toBeInTheDocument();
       });
 
       it('should create show with valid data', async () => {
@@ -223,7 +223,7 @@ describe('Shows and Admin Routes', () => {
           fireEvent.click(screen.getByText('Create New Show'));
         });
 
-        const titleInput = screen.getByPlaceholderText('Enter show title');
+        const titleInput = screen.getAllByRole('textbox')[0]; // First textbox is the title
         fireEvent.change(titleInput, { target: { value: 'New Show' } });
 
         const createButton = screen.getByRole('button', { name: /create show/i });
@@ -262,7 +262,7 @@ describe('Shows and Admin Routes', () => {
           fireEvent.click(screen.getByRole('button', { name: 'Create New Show' }));
         });
 
-        const titleInput = screen.getByPlaceholderText('Enter show title');
+        const titleInput = screen.getAllByRole('textbox')[0]; // First textbox is the title
         fireEvent.change(titleInput, { target: { value: 'New Show' } });
 
         const createButton = screen.getByRole('button', { name: /create show/i });
