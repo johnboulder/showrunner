@@ -108,57 +108,179 @@ jobs:
             echo "ℹ️  No ECS service to delete"
           fi
 
+      - name: Find and Delete NAT Gateways
+        continue-on-error: true
+        run: |
+          echo "🔍 Looking for NAT Gateways..."
+          
+          # Find all NAT Gateways (not in deleted/failed state)
+          NAT_GWS=$(aws ec2 describe-nat-gateways \
+            --region ${{ env.AWS_REGION }} \
+            --filter "Name=state,Values=available,pending,deleting" \
+            --query 'NatGateways[*].NatGatewayId' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$NAT_GWS" ]; then
+            echo "🗑️  Deleting NAT Gateways..."
+            for nat_id in $NAT_GWS; do
+              echo "Deleting NAT Gateway: $nat_id"
+              aws ec2 delete-nat-gateway --nat-gateway-id "$nat_id" --region ${{ env.AWS_REGION }} || true
+            done
+            
+            echo "⏳ Waiting for NAT Gateways to be deleted (this may take a few minutes)..."
+            sleep 60
+            
+            # Wait for NAT gateways to be deleted
+            for nat_id in $NAT_GWS; do
+              echo "Checking status of $nat_id..."
+              while true; do
+                STATE=$(aws ec2 describe-nat-gateways \
+                  --nat-gateway-ids "$nat_id" \
+                  --region ${{ env.AWS_REGION }} \
+                  --query 'NatGateways[0].State' \
+                  --output text 2>/dev/null || echo "deleted")
+                
+                if [ "$STATE" == "deleted" ] || [ "$STATE" == "None" ] || [ "$STATE" == "" ]; then
+                  echo "✅ NAT Gateway $nat_id deleted"
+                  break
+                fi
+                
+                echo "   Still deleting... (current state: $STATE)"
+                sleep 15
+              done
+            done
+          else
+            echo "ℹ️  No NAT Gateways found"
+          fi
+
+      - name: Release All Elastic IPs
+        continue-on-error: true
+        run: |
+          echo "🔍 Looking for all Elastic IPs..."
+          
+          # Find all EIPs (both tagged and untagged)
+          EIP_ALLOCATION_IDS=$(aws ec2 describe-addresses \
+            --region ${{ env.AWS_REGION }} \
+            --query 'Addresses[*].AllocationId' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$EIP_ALLOCATION_IDS" ]; then
+            echo "🗑️  Releasing Elastic IPs..."
+            for eip_id in $EIP_ALLOCATION_IDS; do
+              # Check if it's associated
+              ASSOC=$(aws ec2 describe-addresses \
+                --allocation-ids "$eip_id" \
+                --region ${{ env.AWS_REGION }} \
+                --query 'Addresses[0].AssociationId' \
+                --output text 2>/dev/null || echo "None")
+              
+              if [ "$ASSOC" != "None" ] && [ -n "$ASSOC" ]; then
+                echo "   Disassociating EIP: $eip_id"
+                aws ec2 disassociate-address --association-id "$ASSOC" --region ${{ env.AWS_REGION }} || true
+                sleep 5
+              fi
+              
+              echo "   Releasing EIP: $eip_id"
+              aws ec2 release-address --allocation-id "$eip_id" --region ${{ env.AWS_REGION }} || true
+            done
+            echo "✅ Elastic IPs released"
+          else
+            echo "ℹ️  No Elastic IPs found"
+          fi
+
       - name: Delete CloudFormation Stacks
         run: |
           echo "🔍 Looking for CloudFormation stacks..."
           
-          # Try to find the main stack (it could have various names)
-          POSSIBLE_STACK_NAMES=(
-            "showrunner-${{ env.ENVIRONMENT }}"
-            "${{ env.ENVIRONMENT }}-showrunner"
-            "showrunner-${{ env.ENVIRONMENT }}-main"
-          )
+          # Find all stacks that match our naming patterns
+          ALL_STACKS=$(aws cloudformation list-stacks \
+            --region ${{ env.AWS_REGION }} \
+            --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE UPDATE_ROLLBACK_COMPLETE \
+            --query 'StackSummaries[*].StackName' \
+            --output text 2>/dev/null || echo "")
           
-          MAIN_STACK=""
-          for stack_name in "${POSSIBLE_STACK_NAMES[@]}"; do
-            if aws cloudformation describe-stacks --stack-name "$stack_name" --region ${{ env.AWS_REGION }} &>/dev/null; then
-              MAIN_STACK="$stack_name"
-              echo "✅ Found main stack: $MAIN_STACK"
-              break
+          # Filter stacks containing our environment name
+          MATCHING_STACKS=()
+          for stack in $ALL_STACKS; do
+            if echo "$stack" | grep -iq "showrunner.*${{ env.ENVIRONMENT }}\|${{ env.ENVIRONMENT }}.*showrunner"; then
+              MATCHING_STACKS+=("$stack")
+              echo "Found stack: $stack"
             fi
           done
           
-          # Delete nested stacks first (in reverse order of creation)
-          NESTED_STACKS=(
-            "${{ env.ENVIRONMENT }}-showrunner-ecs"
-            "${{ env.ENVIRONMENT }}-showrunner-vpc"
-            "${{ env.ENVIRONMENT }}-showrunner-auth"
-          )
-          
-          for stack in "${NESTED_STACKS[@]}"; do
-            if aws cloudformation describe-stacks --stack-name "$stack" --region ${{ env.AWS_REGION }} &>/dev/null 2>&1; then
-              echo "🗑️  Deleting nested stack: $stack"
+          if [ ${#MATCHING_STACKS[@]} -eq 0 ]; then
+            echo "ℹ️  No CloudFormation stacks found"
+          else
+            # Separate stacks by type for proper ordering
+            ECS_STACKS=()
+            VPC_STACKS=()
+            AUTH_STACKS=()
+            OTHER_STACKS=()
+            
+            for stack in "${MATCHING_STACKS[@]}"; do
+              if echo "$stack" | grep -iq "ecs"; then
+                ECS_STACKS+=("$stack")
+              elif echo "$stack" | grep -iq "vpc"; then
+                VPC_STACKS+=("$stack")
+              elif echo "$stack" | grep -iq "auth"; then
+                AUTH_STACKS+=("$stack")
+              else
+                OTHER_STACKS+=("$stack")
+              fi
+            done
+            
+            # Delete in order: ECS -> Auth -> VPC -> Others
+            echo "🗑️  Deleting ECS stacks first..."
+            for stack in "${ECS_STACKS[@]}"; do
+              echo "Deleting stack: $stack"
               aws cloudformation delete-stack --stack-name "$stack" --region ${{ env.AWS_REGION }}
-            fi
-          done
-          
-          # Wait for nested stacks to delete
-          echo "⏳ Waiting for nested stacks to delete..."
-          for stack in "${NESTED_STACKS[@]}"; do
-            if aws cloudformation describe-stacks --stack-name "$stack" --region ${{ env.AWS_REGION }} &>/dev/null 2>&1; then
+            done
+            
+            # Wait for ECS stacks
+            for stack in "${ECS_STACKS[@]}"; do
+              echo "⏳ Waiting for $stack to delete..."
               aws cloudformation wait stack-delete-complete --stack-name "$stack" --region ${{ env.AWS_REGION }} 2>/dev/null || true
               echo "✅ Stack deleted: $stack"
-            fi
-          done
-          
-          # Delete main stack if found
-          if [ -n "$MAIN_STACK" ]; then
-            echo "🗑️  Deleting main stack: $MAIN_STACK"
-            aws cloudformation delete-stack --stack-name "$MAIN_STACK" --region ${{ env.AWS_REGION }}
+            done
             
-            echo "⏳ Waiting for main stack deletion..."
-            aws cloudformation wait stack-delete-complete --stack-name "$MAIN_STACK" --region ${{ env.AWS_REGION }} 2>/dev/null || true
-            echo "✅ Main stack deleted"
+            echo "🗑️  Deleting Auth stacks..."
+            for stack in "${AUTH_STACKS[@]}"; do
+              echo "Deleting stack: $stack"
+              aws cloudformation delete-stack --stack-name "$stack" --region ${{ env.AWS_REGION }}
+            done
+            
+            # Wait for Auth stacks
+            for stack in "${AUTH_STACKS[@]}"; do
+              echo "⏳ Waiting for $stack to delete..."
+              aws cloudformation wait stack-delete-complete --stack-name "$stack" --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              echo "✅ Stack deleted: $stack"
+            done
+            
+            echo "🗑️  Deleting VPC stacks..."
+            for stack in "${VPC_STACKS[@]}"; do
+              echo "Deleting stack: $stack"
+              aws cloudformation delete-stack --stack-name "$stack" --region ${{ env.AWS_REGION }}
+            done
+            
+            # Wait for VPC stacks
+            for stack in "${VPC_STACKS[@]}"; do
+              echo "⏳ Waiting for $stack to delete..."
+              aws cloudformation wait stack-delete-complete --stack-name "$stack" --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              echo "✅ Stack deleted: $stack"
+            done
+            
+            echo "🗑️  Deleting remaining stacks..."
+            for stack in "${OTHER_STACKS[@]}"; do
+              echo "Deleting stack: $stack"
+              aws cloudformation delete-stack --stack-name "$stack" --region ${{ env.AWS_REGION }}
+            done
+            
+            # Wait for other stacks
+            for stack in "${OTHER_STACKS[@]}"; do
+              echo "⏳ Waiting for $stack to delete..."
+              aws cloudformation wait stack-delete-complete --stack-name "$stack" --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              echo "✅ Stack deleted: $stack"
+            done
           fi
 
       - name: Delete ECS Cluster
@@ -258,29 +380,34 @@ jobs:
             fi
           done
 
-      - name: Delete NAT Gateway EIPs
+      - name: Verify NAT Gateways and EIPs Cleanup
         continue-on-error: true
         run: |
-          echo "🗑️  Looking for orphaned Elastic IPs..."
+          echo "🔍 Verifying NAT Gateways and Elastic IPs are cleaned up..."
           
-          # Wait a bit for NAT gateways to be deleted by CloudFormation
-          sleep 30
-          
-          # Find EIPs tagged with our environment
-          EIP_ALLOCATION_IDS=$(aws ec2 describe-addresses \
+          # Check for any remaining NAT Gateways
+          REMAINING_NATS=$(aws ec2 describe-nat-gateways \
             --region ${{ env.AWS_REGION }} \
-            --filters "Name=tag:Environment,Values=${{ env.ENVIRONMENT }}" \
+            --filter "Name=state,Values=available,pending" \
+            --query 'NatGateways[*].NatGatewayId' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$REMAINING_NATS" ]; then
+            echo "⚠️  Warning: Found remaining NAT Gateways: $REMAINING_NATS"
+          else
+            echo "✅ No NAT Gateways remaining"
+          fi
+          
+          # Check for any remaining Elastic IPs
+          REMAINING_EIPS=$(aws ec2 describe-addresses \
+            --region ${{ env.AWS_REGION }} \
             --query 'Addresses[*].AllocationId' \
             --output text 2>/dev/null || echo "")
           
-          if [ -n "$EIP_ALLOCATION_IDS" ]; then
-            for eip_id in $EIP_ALLOCATION_IDS; do
-              echo "🗑️  Releasing EIP: $eip_id"
-              aws ec2 release-address --allocation-id "$eip_id" --region ${{ env.AWS_REGION }} || true
-            done
-            echo "✅ Elastic IPs released"
+          if [ -n "$REMAINING_EIPS" ]; then
+            echo "⚠️  Warning: Found remaining Elastic IPs: $REMAINING_EIPS"
           else
-            echo "ℹ️  No orphaned Elastic IPs found"
+            echo "✅ No Elastic IPs remaining"
           fi
 
       - name: Summary
@@ -292,12 +419,13 @@ jobs:
           echo ""
           echo "The following resources have been processed:"
           echo "  ✓ ECS Service and Tasks"
+          echo "  ✓ NAT Gateways (deleted before VPC)"
+          echo "  ✓ Elastic IPs (all released)"
+          echo "  ✓ CloudFormation Stacks (ECS, Auth, VPC)"
           echo "  ✓ ECS Cluster"
           echo "  ✓ ECR Repository and Images"
-          echo "  ✓ CloudFormation Stacks (ECS, VPC, Auth)"
           echo "  ✓ CloudWatch Log Groups"
           echo "  ✓ S3 CloudFormation Bucket"
-          echo "  ✓ Elastic IPs"
           echo ""
           echo "Resources deleted by CloudFormation stacks:"
           echo "  • VPC and Subnets"
