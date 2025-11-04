@@ -1,0 +1,451 @@
+name: AWS Cost Monitor
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to check (dev, staging, prod, or all)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - dev
+          - staging
+          - prod
+  schedule:
+    # Run daily at 9 AM UTC (adjust to your preference)
+    - cron: '0 9 * * *'
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  check-resources:
+    name: Check AWS Resources
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set environment filter
+        id: env-filter
+        run: |
+          if [ "${{ github.event.inputs.environment }}" == "all" ] || [ -z "${{ github.event.inputs.environment }}" ]; then
+            echo "FILTER_ENV=*" >> $GITHUB_OUTPUT
+            echo "Checking all environments"
+          else
+            echo "FILTER_ENV=${{ github.event.inputs.environment }}" >> $GITHUB_OUTPUT
+            echo "Checking environment: ${{ github.event.inputs.environment }}"
+          fi
+
+      - name: Check ECS Resources
+        id: ecs-check
+        continue-on-error: true
+        run: |
+          echo "## 🚢 ECS Resources" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # List all clusters
+          CLUSTERS=$(aws ecs list-clusters --region ${{ env.AWS_REGION }} --query 'clusterArns[]' --output text)
+          
+          if [ -z "$CLUSTERS" ]; then
+            echo "✅ No ECS clusters found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ECS Clusters:" >> $GITHUB_STEP_SUMMARY
+            for cluster in $CLUSTERS; do
+              CLUSTER_NAME=$(echo $cluster | rev | cut -d'/' -f1 | rev)
+              
+              # Get running tasks count
+              RUNNING_TASKS=$(aws ecs list-tasks --cluster $CLUSTER_NAME --region ${{ env.AWS_REGION }} --desired-status RUNNING --query 'taskArns | length(@)' --output text)
+              
+              # Get services count
+              SERVICES=$(aws ecs list-services --cluster $CLUSTER_NAME --region ${{ env.AWS_REGION }} --query 'serviceArns | length(@)' --output text)
+              
+              echo "- **$CLUSTER_NAME**" >> $GITHUB_STEP_SUMMARY
+              echo "  - Running Tasks: $RUNNING_TASKS" >> $GITHUB_STEP_SUMMARY
+              echo "  - Services: $SERVICES" >> $GITHUB_STEP_SUMMARY
+              
+              # List services with details
+              if [ "$SERVICES" != "0" ]; then
+                SERVICE_ARNS=$(aws ecs list-services --cluster $CLUSTER_NAME --region ${{ env.AWS_REGION }} --query 'serviceArns[]' --output text)
+                for service_arn in $SERVICE_ARNS; do
+                  SERVICE_NAME=$(echo $service_arn | rev | cut -d'/' -f1 | rev)
+                  DESIRED_COUNT=$(aws ecs describe-services --cluster $CLUSTER_NAME --services $SERVICE_NAME --region ${{ env.AWS_REGION }} --query 'services[0].desiredCount' --output text)
+                  echo "    - Service: $SERVICE_NAME (Desired: $DESIRED_COUNT)" >> $GITHUB_STEP_SUMMARY
+                done
+              fi
+              echo "" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+
+      - name: Check ECR Repositories
+        id: ecr-check
+        continue-on-error: true
+        run: |
+          echo "## 📦 ECR Repositories" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          REPOS=$(aws ecr describe-repositories --region ${{ env.AWS_REGION }} --query 'repositories[].[repositoryName,repositoryUri]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$REPOS" ]; then
+            echo "✅ No ECR repositories found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Repository | Image Count | Size (approx) |" >> $GITHUB_STEP_SUMMARY
+            echo "|------------|-------------|---------------|" >> $GITHUB_STEP_SUMMARY
+            
+            echo "$REPOS" | while read -r repo_name repo_uri; do
+              IMAGE_COUNT=$(aws ecr list-images --repository-name "$repo_name" --region ${{ env.AWS_REGION }} --query 'imageIds | length(@)' --output text 2>/dev/null || echo "0")
+              
+              # Get total size (approximate)
+              TOTAL_SIZE=$(aws ecr describe-images --repository-name "$repo_name" --region ${{ env.AWS_REGION }} --query 'sum(imageDetails[].imageSizeInBytes)' --output text 2>/dev/null || echo "0")
+              
+              if [ "$TOTAL_SIZE" != "0" ] && [ "$TOTAL_SIZE" != "None" ]; then
+                SIZE_MB=$(echo "scale=2; $TOTAL_SIZE / 1024 / 1024" | bc)
+                echo "| $repo_name | $IMAGE_COUNT | ${SIZE_MB} MB |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| $repo_name | $IMAGE_COUNT | 0 MB |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check RDS Instances
+        id: rds-check
+        continue-on-error: true
+        run: |
+          echo "## 🗄️ RDS Database Instances" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          DB_INSTANCES=$(aws rds describe-db-instances --region ${{ env.AWS_REGION }} --query 'DBInstances[].[DBInstanceIdentifier,DBInstanceClass,DBInstanceStatus,AllocatedStorage,Engine]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$DB_INSTANCES" ]; then
+            echo "✅ No RDS instances found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Instance ID | Class | Status | Storage (GB) | Engine |" >> $GITHUB_STEP_SUMMARY
+            echo "|-------------|-------|--------|--------------|--------|" >> $GITHUB_STEP_SUMMARY
+            echo "$DB_INSTANCES" | while read -r id class status storage engine; do
+              echo "| $id | $class | $status | $storage | $engine |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check NAT Gateways
+        id: nat-check
+        continue-on-error: true
+        run: |
+          echo "## 🌐 NAT Gateways" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          NAT_GWS=$(aws ec2 describe-nat-gateways --region ${{ env.AWS_REGION }} --filter "Name=state,Values=available,pending,deleting" --query 'NatGateways[].[NatGatewayId,State,VpcId]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$NAT_GWS" ]; then
+            echo "✅ No NAT Gateways found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⚠️ **NAT Gateways are expensive! (~$32/month each + data transfer)**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "| NAT Gateway ID | State | VPC |" >> $GITHUB_STEP_SUMMARY
+            echo "|----------------|-------|-----|" >> $GITHUB_STEP_SUMMARY
+            echo "$NAT_GWS" | while read -r id state vpc; do
+              echo "| $id | $state | $vpc |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check Elastic IPs
+        id: eip-check
+        continue-on-error: true
+        run: |
+          echo "## 🔌 Elastic IPs" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          EIPS=$(aws ec2 describe-addresses --region ${{ env.AWS_REGION }} --query 'Addresses[].[PublicIp,AllocationId,AssociationId]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$EIPS" ]; then
+            echo "✅ No Elastic IPs found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Public IP | Allocation ID | Status |" >> $GITHUB_STEP_SUMMARY
+            echo "|-----------|---------------|--------|" >> $GITHUB_STEP_SUMMARY
+            echo "$EIPS" | while read -r ip alloc_id assoc_id; do
+              if [ -z "$assoc_id" ] || [ "$assoc_id" == "None" ]; then
+                echo "| $ip | $alloc_id | ⚠️ **Unassociated (charged)** |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| $ip | $alloc_id | Associated |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check Load Balancers
+        id: alb-check
+        continue-on-error: true
+        run: |
+          echo "## ⚖️ Load Balancers" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Application Load Balancers
+          ALBS=$(aws elbv2 describe-load-balancers --region ${{ env.AWS_REGION }} --query 'LoadBalancers[].[LoadBalancerName,Type,State.Code,Scheme]' --output text 2>/dev/null || echo "")
+          
+          # Classic Load Balancers
+          CLBS=$(aws elb describe-load-balancers --region ${{ env.AWS_REGION }} --query 'LoadBalancerDescriptions[].[LoadBalancerName,Scheme]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$ALBS" ] && [ -z "$CLBS" ]; then
+            echo "✅ No Load Balancers found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Name | Type | State | Scheme |" >> $GITHUB_STEP_SUMMARY
+            echo "|------|------|-------|--------|" >> $GITHUB_STEP_SUMMARY
+            
+            if [ -n "$ALBS" ]; then
+              echo "$ALBS" | while read -r name type state scheme; do
+                echo "| $name | $type | $state | $scheme |" >> $GITHUB_STEP_SUMMARY
+              done
+            fi
+            
+            if [ -n "$CLBS" ]; then
+              echo "$CLBS" | while read -r name scheme; do
+                echo "| $name | classic | active | $scheme |" >> $GITHUB_STEP_SUMMARY
+              done
+            fi
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check CloudFormation Stacks
+        id: cfn-check
+        continue-on-error: true
+        run: |
+          echo "## 📚 CloudFormation Stacks" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          STACKS=$(aws cloudformation list-stacks --region ${{ env.AWS_REGION }} --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE UPDATE_ROLLBACK_COMPLETE --query 'StackSummaries[].[StackName,StackStatus,CreationTime]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$STACKS" ]; then
+            echo "✅ No active CloudFormation stacks found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Stack Name | Status | Created |" >> $GITHUB_STEP_SUMMARY
+            echo "|------------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+            echo "$STACKS" | while read -r name status created; do
+              CREATED_DATE=$(echo $created | cut -dT -f1)
+              echo "| $name | $status | $CREATED_DATE |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check S3 Buckets
+        id: s3-check
+        continue-on-error: true
+        run: |
+          echo "## 🪣 S3 Buckets" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          BUCKETS=$(aws s3api list-buckets --query 'Buckets[].[Name,CreationDate]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$BUCKETS" ]; then
+            echo "✅ No S3 buckets found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Bucket Name | Created | Size (approx) |" >> $GITHUB_STEP_SUMMARY
+            echo "|-------------|---------|---------------|" >> $GITHUB_STEP_SUMMARY
+            
+            echo "$BUCKETS" | while read -r name created; do
+              CREATED_DATE=$(echo $created | cut -dT -f1)
+              
+              # Get bucket size (this is approximate and may timeout for large buckets)
+              SIZE=$(aws s3 ls s3://$name --recursive --summarize 2>/dev/null | grep "Total Size:" | awk '{print $3}' || echo "0")
+              
+              if [ "$SIZE" != "0" ] && [ -n "$SIZE" ]; then
+                SIZE_MB=$(echo "scale=2; $SIZE / 1024 / 1024" | bc 2>/dev/null || echo "N/A")
+                echo "| $name | $CREATED_DATE | ${SIZE_MB} MB |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| $name | $CREATED_DATE | Empty |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check EC2 Instances
+        id: ec2-check
+        continue-on-error: true
+        run: |
+          echo "## 💻 EC2 Instances" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          INSTANCES=$(aws ec2 describe-instances --region ${{ env.AWS_REGION }} --filters "Name=instance-state-name,Values=running,stopped" --query 'Reservations[].Instances[].[InstanceId,InstanceType,State.Name,LaunchTime]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$INSTANCES" ]; then
+            echo "✅ No EC2 instances found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Instance ID | Type | State | Launched |" >> $GITHUB_STEP_SUMMARY
+            echo "|-------------|------|-------|----------|" >> $GITHUB_STEP_SUMMARY
+            echo "$INSTANCES" | while read -r id type state launched; do
+              LAUNCH_DATE=$(echo $launched | cut -dT -f1)
+              if [ "$state" == "stopped" ]; then
+                echo "| $id | $type | ⚠️ $state | $LAUNCH_DATE |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| $id | $type | $state | $LAUNCH_DATE |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check CloudWatch Log Groups
+        id: logs-check
+        continue-on-error: true
+        run: |
+          echo "## 📊 CloudWatch Log Groups" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          LOG_GROUPS=$(aws logs describe-log-groups --region ${{ env.AWS_REGION }} --query 'logGroups[].[logGroupName,storedBytes]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$LOG_GROUPS" ]; then
+            echo "✅ No CloudWatch log groups found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Log Group | Size |" >> $GITHUB_STEP_SUMMARY
+            echo "|-----------|------|" >> $GITHUB_STEP_SUMMARY
+            
+            TOTAL_SIZE=0
+            echo "$LOG_GROUPS" | while read -r name size; do
+              if [ "$size" != "0" ] && [ -n "$size" ]; then
+                SIZE_MB=$(echo "scale=2; $size / 1024 / 1024" | bc 2>/dev/null || echo "0")
+                echo "| $name | ${SIZE_MB} MB |" >> $GITHUB_STEP_SUMMARY
+                TOTAL_SIZE=$(echo "$TOTAL_SIZE + $size" | bc)
+              else
+                echo "| $name | Empty |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+            
+            if [ "$TOTAL_SIZE" != "0" ]; then
+              TOTAL_MB=$(echo "scale=2; $TOTAL_SIZE / 1024 / 1024" | bc 2>/dev/null || echo "0")
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo "**Total Log Storage: ${TOTAL_MB} MB**" >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check DynamoDB Tables
+        id: dynamodb-check
+        continue-on-error: true
+        run: |
+          echo "## 🗃️ DynamoDB Tables" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          TABLES=$(aws dynamodb list-tables --region ${{ env.AWS_REGION }} --query 'TableNames[]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$TABLES" ]; then
+            echo "✅ No DynamoDB tables found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Table Name | Billing Mode | Status |" >> $GITHUB_STEP_SUMMARY
+            echo "|------------|--------------|--------|" >> $GITHUB_STEP_SUMMARY
+            
+            for table in $TABLES; do
+              TABLE_INFO=$(aws dynamodb describe-table --table-name $table --region ${{ env.AWS_REGION }} --query 'Table.[BillingModeSummary.BillingMode,TableStatus]' --output text 2>/dev/null || echo "")
+              if [ -n "$TABLE_INFO" ]; then
+                echo "$TABLE_INFO" | while read -r billing status; do
+                  echo "| $table | $billing | $status |" >> $GITHUB_STEP_SUMMARY
+                done
+              else
+                echo "| $table | Unknown | Unknown |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check Cognito User Pools
+        id: cognito-check
+        continue-on-error: true
+        run: |
+          echo "## 👥 Cognito User Pools" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          USER_POOLS=$(aws cognito-idp list-user-pools --max-results 60 --region ${{ env.AWS_REGION }} --query 'UserPools[].[Name,Id,CreationDate]' --output text 2>/dev/null || echo "")
+          
+          if [ -z "$USER_POOLS" ]; then
+            echo "✅ No Cognito User Pools found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Pool Name | Pool ID | Created |" >> $GITHUB_STEP_SUMMARY
+            echo "|-----------|---------|---------|" >> $GITHUB_STEP_SUMMARY
+            echo "$USER_POOLS" | while read -r name id created; do
+              CREATED_DATE=$(echo $created | cut -dT -f1)
+              echo "| $name | $id | $CREATED_DATE |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Get Cost Estimate (Last 7 Days)
+        id: cost-check
+        continue-on-error: true
+        run: |
+          echo "## 💰 Cost Summary (Last 7 Days)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          START_DATE=$(date -u -d '7 days ago' +%Y-%m-%d)
+          END_DATE=$(date -u +%Y-%m-%d)
+          
+          COST=$(aws ce get-cost-and-usage \
+            --time-period Start=$START_DATE,End=$END_DATE \
+            --granularity DAILY \
+            --metrics "UnblendedCost" \
+            --group-by Type=DIMENSION,Key=SERVICE \
+            --query 'ResultsByTime[].Groups[].[Keys[0],Metrics.UnblendedCost.Amount]' \
+            --output text 2>/dev/null | sort -t$'\t' -k2 -rn || echo "")
+          
+          if [ -n "$COST" ]; then
+            echo "| Service | Cost (USD) |" >> $GITHUB_STEP_SUMMARY
+            echo "|---------|------------|" >> $GITHUB_STEP_SUMMARY
+            
+            TOTAL=0
+            echo "$COST" | while read -r service cost; do
+              COST_ROUNDED=$(printf "%.2f" $cost)
+              if (( $(echo "$cost > 0.01" | bc -l) )); then
+                echo "| $service | \$${COST_ROUNDED} |" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+            
+            # Get total
+            TOTAL_COST=$(aws ce get-cost-and-usage \
+              --time-period Start=$START_DATE,End=$END_DATE \
+              --granularity DAILY \
+              --metrics "UnblendedCost" \
+              --query 'ResultsByTime[].Total.UnblendedCost.Amount' \
+              --output text 2>/dev/null | awk '{s+=$1} END {print s}' || echo "0")
+            
+            if [ -n "$TOTAL_COST" ] && [ "$TOTAL_COST" != "0" ]; then
+              TOTAL_ROUNDED=$(printf "%.2f" $TOTAL_COST)
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo "**Total Cost (7 days): \$${TOTAL_ROUNDED}**" >> $GITHUB_STEP_SUMMARY
+              
+              # Project monthly cost
+              MONTHLY=$(echo "$TOTAL_COST * 4.33" | bc)
+              MONTHLY_ROUNDED=$(printf "%.2f" $MONTHLY)
+              echo "**Projected Monthly Cost: \$${MONTHLY_ROUNDED}**" >> $GITHUB_STEP_SUMMARY
+            fi
+          else
+            echo "ℹ️ Cost data not available or insufficient permissions" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      - name: Summary and Recommendations
+        if: always()
+        run: |
+          echo "## 📋 Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Resource check completed at $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 💡 Cost Optimization Tips:" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- 🌐 **NAT Gateways** are ~\$32/month each + data transfer costs" >> $GITHUB_STEP_SUMMARY
+          echo "- ⚖️ **Load Balancers** cost ~\$16/month + data processing" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔌 **Unassociated Elastic IPs** are charged hourly" >> $GITHUB_STEP_SUMMARY
+          echo "- 💻 **Stopped EC2 instances** still incur EBS volume charges" >> $GITHUB_STEP_SUMMARY
+          echo "- 📦 **ECR image storage** is charged per GB/month" >> $GITHUB_STEP_SUMMARY
+          echo "- 📊 **CloudWatch Logs** are charged for storage and ingestion" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 🧹 To Clean Up:" >> $GITHUB_STEP_SUMMARY
+          echo "Run the **Teardown AWS Infrastructure** workflow to remove all resources." >> $GITHUB_STEP_SUMMARY
+
