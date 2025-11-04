@@ -1,8 +1,6 @@
 name: Deploy to AWS ECR
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch: # Allow manual triggering
 
 env:
