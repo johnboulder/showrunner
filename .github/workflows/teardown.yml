@@ -1,0 +1,347 @@
+name: Teardown AWS Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to tear down (dev, staging, prod)'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      confirm:
+        description: 'Type "DESTROY" to confirm teardown'
+        required: true
+        type: string
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  validate:
+    name: Validate Teardown Request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate confirmation
+        run: |
+          if [ "${{ github.event.inputs.confirm }}" != "DESTROY" ]; then
+            echo "❌ Confirmation failed. You must type 'DESTROY' to proceed."
+            exit 1
+          fi
+          echo "✅ Confirmation validated"
+
+  teardown:
+    name: Teardown AWS Resources
+    runs-on: ubuntu-latest
+    needs: validate
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set environment variables
+        run: |
+          echo "ENVIRONMENT=${{ github.event.inputs.environment }}" >> $GITHUB_ENV
+          echo "ECR_REPOSITORY=${{ github.event.inputs.environment }}-showrunner" >> $GITHUB_ENV
+          echo "CLUSTER_NAME=${{ github.event.inputs.environment }}-showrunner-cluster" >> $GITHUB_ENV
+          echo "SERVICE_NAME=${{ github.event.inputs.environment }}-showrunner-service" >> $GITHUB_ENV
+
+      - name: Stop ECS Service
+        continue-on-error: true
+        run: |
+          echo "🔍 Checking for ECS service..."
+          SERVICE_ARN=$(aws ecs describe-services \
+            --cluster "${{ env.CLUSTER_NAME }}" \
+            --services "${{ env.SERVICE_NAME }}" \
+            --region ${{ env.AWS_REGION }} \
+            --query 'services[0].serviceArn' \
+            --output text 2>/dev/null || echo "None")
+          
+          if [ "$SERVICE_ARN" != "None" ] && [ "$SERVICE_ARN" != "" ]; then
+            echo "⏸️  Stopping ECS service..."
+            aws ecs update-service \
+              --cluster "${{ env.CLUSTER_NAME }}" \
+              --service "${{ env.SERVICE_NAME }}" \
+              --desired-count 0 \
+              --region ${{ env.AWS_REGION }}
+            
+            echo "⏳ Waiting for tasks to stop..."
+            aws ecs wait services-stable \
+              --cluster "${{ env.CLUSTER_NAME }}" \
+              --services "${{ env.SERVICE_NAME }}" \
+              --region ${{ env.AWS_REGION }} || true
+            
+            echo "✅ ECS service stopped"
+          else
+            echo "ℹ️  No ECS service found"
+          fi
+
+      - name: Delete ECS Service
+        continue-on-error: true
+        run: |
+          echo "🗑️  Deleting ECS service..."
+          SERVICE_ARN=$(aws ecs describe-services \
+            --cluster "${{ env.CLUSTER_NAME }}" \
+            --services "${{ env.SERVICE_NAME }}" \
+            --region ${{ env.AWS_REGION }} \
+            --query 'services[0].serviceArn' \
+            --output text 2>/dev/null || echo "None")
+          
+          if [ "$SERVICE_ARN" != "None" ] && [ "$SERVICE_ARN" != "" ]; then
+            aws ecs delete-service \
+              --cluster "${{ env.CLUSTER_NAME }}" \
+              --service "${{ env.SERVICE_NAME }}" \
+              --force \
+              --region ${{ env.AWS_REGION }}
+            echo "✅ ECS service deleted"
+          else
+            echo "ℹ️  No ECS service to delete"
+          fi
+
+      - name: Delete CloudFormation Stacks
+        run: |
+          echo "🔍 Looking for CloudFormation stacks..."
+          
+          # Try to find the main stack (it could have various names)
+          POSSIBLE_STACK_NAMES=(
+            "showrunner-${{ env.ENVIRONMENT }}"
+            "${{ env.ENVIRONMENT }}-showrunner"
+            "showrunner-${{ env.ENVIRONMENT }}-main"
+          )
+          
+          MAIN_STACK=""
+          for stack_name in "${POSSIBLE_STACK_NAMES[@]}"; do
+            if aws cloudformation describe-stacks --stack-name "$stack_name" --region ${{ env.AWS_REGION }} &>/dev/null; then
+              MAIN_STACK="$stack_name"
+              echo "✅ Found main stack: $MAIN_STACK"
+              break
+            fi
+          done
+          
+          # Delete nested stacks first (in reverse order of creation)
+          NESTED_STACKS=(
+            "${{ env.ENVIRONMENT }}-showrunner-ecs"
+            "${{ env.ENVIRONMENT }}-showrunner-vpc"
+            "${{ env.ENVIRONMENT }}-showrunner-auth"
+          )
+          
+          for stack in "${NESTED_STACKS[@]}"; do
+            if aws cloudformation describe-stacks --stack-name "$stack" --region ${{ env.AWS_REGION }} &>/dev/null 2>&1; then
+              echo "🗑️  Deleting nested stack: $stack"
+              aws cloudformation delete-stack --stack-name "$stack" --region ${{ env.AWS_REGION }}
+            fi
+          done
+          
+          # Wait for nested stacks to delete
+          echo "⏳ Waiting for nested stacks to delete..."
+          for stack in "${NESTED_STACKS[@]}"; do
+            if aws cloudformation describe-stacks --stack-name "$stack" --region ${{ env.AWS_REGION }} &>/dev/null 2>&1; then
+              aws cloudformation wait stack-delete-complete --stack-name "$stack" --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              echo "✅ Stack deleted: $stack"
+            fi
+          done
+          
+          # Delete main stack if found
+          if [ -n "$MAIN_STACK" ]; then
+            echo "🗑️  Deleting main stack: $MAIN_STACK"
+            aws cloudformation delete-stack --stack-name "$MAIN_STACK" --region ${{ env.AWS_REGION }}
+            
+            echo "⏳ Waiting for main stack deletion..."
+            aws cloudformation wait stack-delete-complete --stack-name "$MAIN_STACK" --region ${{ env.AWS_REGION }} 2>/dev/null || true
+            echo "✅ Main stack deleted"
+          fi
+
+      - name: Delete ECS Cluster
+        continue-on-error: true
+        run: |
+          echo "🗑️  Deleting ECS cluster..."
+          CLUSTER_ARN=$(aws ecs describe-clusters \
+            --clusters "${{ env.CLUSTER_NAME }}" \
+            --region ${{ env.AWS_REGION }} \
+            --query 'clusters[0].clusterArn' \
+            --output text 2>/dev/null || echo "None")
+          
+          if [ "$CLUSTER_ARN" != "None" ] && [ "$CLUSTER_ARN" != "" ]; then
+            aws ecs delete-cluster \
+              --cluster "${{ env.CLUSTER_NAME }}" \
+              --region ${{ env.AWS_REGION }}
+            echo "✅ ECS cluster deleted"
+          else
+            echo "ℹ️  No ECS cluster found"
+          fi
+
+      - name: Empty and Delete ECR Repository
+        continue-on-error: true
+        run: |
+          echo "🗑️  Cleaning ECR repository..."
+          
+          # Check if repository exists
+          REPO_EXISTS=$(aws ecr describe-repositories \
+            --repository-names "${{ env.ECR_REPOSITORY }}" \
+            --region ${{ env.AWS_REGION }} \
+            --query 'repositories[0].repositoryName' \
+            --output text 2>/dev/null || echo "None")
+          
+          if [ "$REPO_EXISTS" != "None" ] && [ "$REPO_EXISTS" != "" ]; then
+            echo "📦 Deleting all images from ECR repository..."
+            
+            # Get all image IDs
+            IMAGE_IDS=$(aws ecr list-images \
+              --repository-name "${{ env.ECR_REPOSITORY }}" \
+              --region ${{ env.AWS_REGION }} \
+              --query 'imageIds[*]' \
+              --output json)
+            
+            if [ "$IMAGE_IDS" != "[]" ] && [ "$IMAGE_IDS" != "null" ]; then
+              echo "Deleting images..."
+              aws ecr batch-delete-image \
+                --repository-name "${{ env.ECR_REPOSITORY }}" \
+                --region ${{ env.AWS_REGION }} \
+                --image-ids "$IMAGE_IDS" || true
+            fi
+            
+            echo "🗑️  Deleting ECR repository..."
+            aws ecr delete-repository \
+              --repository-name "${{ env.ECR_REPOSITORY }}" \
+              --region ${{ env.AWS_REGION }} \
+              --force
+            echo "✅ ECR repository deleted"
+          else
+            echo "ℹ️  No ECR repository found"
+          fi
+
+      - name: Delete CloudWatch Log Groups
+        continue-on-error: true
+        run: |
+          echo "🗑️  Deleting CloudWatch log groups..."
+          
+          LOG_GROUP="/ecs/${{ env.ENVIRONMENT }}-showrunner"
+          
+          if aws logs describe-log-groups --log-group-name-prefix "$LOG_GROUP" --region ${{ env.AWS_REGION }} --query 'logGroups[0].logGroupName' --output text 2>/dev/null | grep -q "$LOG_GROUP"; then
+            aws logs delete-log-group \
+              --log-group-name "$LOG_GROUP" \
+              --region ${{ env.AWS_REGION }}
+            echo "✅ Log group deleted: $LOG_GROUP"
+          else
+            echo "ℹ️  No log group found: $LOG_GROUP"
+          fi
+
+      - name: Delete CloudFormation Template Bucket
+        continue-on-error: true
+        run: |
+          echo "🗑️  Deleting CloudFormation template bucket..."
+          
+          # Try to find the S3 bucket
+          POSSIBLE_BUCKET_NAMES=(
+            "showrunner-${{ env.ENVIRONMENT }}-cloudformation-bucket"
+            "${{ env.ENVIRONMENT }}-showrunner-cloudformation-bucket"
+          )
+          
+          for bucket_name in "${POSSIBLE_BUCKET_NAMES[@]}"; do
+            if aws s3api head-bucket --bucket "$bucket_name" --region ${{ env.AWS_REGION }} 2>/dev/null; then
+              echo "📦 Emptying bucket: $bucket_name"
+              aws s3 rm "s3://$bucket_name" --recursive --region ${{ env.AWS_REGION }} || true
+              
+              echo "🗑️  Deleting bucket: $bucket_name"
+              aws s3api delete-bucket --bucket "$bucket_name" --region ${{ env.AWS_REGION }}
+              echo "✅ Bucket deleted: $bucket_name"
+            fi
+          done
+
+      - name: Delete NAT Gateway EIPs
+        continue-on-error: true
+        run: |
+          echo "🗑️  Looking for orphaned Elastic IPs..."
+          
+          # Wait a bit for NAT gateways to be deleted by CloudFormation
+          sleep 30
+          
+          # Find EIPs tagged with our environment
+          EIP_ALLOCATION_IDS=$(aws ec2 describe-addresses \
+            --region ${{ env.AWS_REGION }} \
+            --filters "Name=tag:Environment,Values=${{ env.ENVIRONMENT }}" \
+            --query 'Addresses[*].AllocationId' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$EIP_ALLOCATION_IDS" ]; then
+            for eip_id in $EIP_ALLOCATION_IDS; do
+              echo "🗑️  Releasing EIP: $eip_id"
+              aws ec2 release-address --allocation-id "$eip_id" --region ${{ env.AWS_REGION }} || true
+            done
+            echo "✅ Elastic IPs released"
+          else
+            echo "ℹ️  No orphaned Elastic IPs found"
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "================================================"
+          echo "🎯 Teardown Summary for Environment: ${{ env.ENVIRONMENT }}"
+          echo "================================================"
+          echo ""
+          echo "The following resources have been processed:"
+          echo "  ✓ ECS Service and Tasks"
+          echo "  ✓ ECS Cluster"
+          echo "  ✓ ECR Repository and Images"
+          echo "  ✓ CloudFormation Stacks (ECS, VPC, Auth)"
+          echo "  ✓ CloudWatch Log Groups"
+          echo "  ✓ S3 CloudFormation Bucket"
+          echo "  ✓ Elastic IPs"
+          echo ""
+          echo "Resources deleted by CloudFormation stacks:"
+          echo "  • VPC and Subnets"
+          echo "  • NAT Gateways"
+          echo "  • Internet Gateway"
+          echo "  • Route Tables"
+          echo "  • Security Groups"
+          echo "  • Application Load Balancer"
+          echo "  • Target Groups"
+          echo "  • Cognito User Pool and Identity Pool"
+          echo "  • DynamoDB Tables"
+          echo "  • IAM Roles and Policies"
+          echo ""
+          echo "⚠️  Note: Some resources may take time to fully delete."
+          echo "🔍 Please verify in AWS Console that all resources are removed."
+          echo "================================================"
+
+      - name: List Remaining Resources (if any)
+        if: always()
+        continue-on-error: true
+        run: |
+          echo ""
+          echo "🔍 Checking for any remaining resources..."
+          echo ""
+          
+          # Check for remaining CloudFormation stacks
+          echo "CloudFormation Stacks:"
+          aws cloudformation list-stacks \
+            --region ${{ env.AWS_REGION }} \
+            --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE \
+            --query "StackSummaries[?contains(StackName, 'showrunner') && contains(StackName, '${{ env.ENVIRONMENT }}')].StackName" \
+            --output table || echo "None found"
+          
+          echo ""
+          echo "ECR Repositories:"
+          aws ecr describe-repositories \
+            --region ${{ env.AWS_REGION }} \
+            --query "repositories[?contains(repositoryName, 'showrunner')].repositoryName" \
+            --output table 2>/dev/null || echo "None found"
+          
+          echo ""
+          echo "ECS Clusters:"
+          aws ecs list-clusters \
+            --region ${{ env.AWS_REGION }} \
+            --query "clusterArns[?contains(@, 'showrunner')]" \
+            --output table 2>/dev/null || echo "None found"
+
