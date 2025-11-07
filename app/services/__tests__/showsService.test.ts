@@ -32,7 +32,6 @@ const createMockShowInstance = (overrides: Partial<ShowInstance> = {}): ShowInst
   show_id: 'show-123',
   user_id: 'user-456',
   show_date: '2023-12-25T19:00:00Z',
-  status: 'scheduled',
   notes: 'Holiday special show',
   created_at: '2023-01-01T00:00:00Z',
   updated_at: '2023-01-01T00:00:00Z',

@@ -18,8 +18,10 @@ jest.mock('../../services/showsService', () => ({
     getVenues: jest.fn(),
     createShowInstance: jest.fn(),
     updateShowInstance: jest.fn(),
-    updateInstanceStatus: jest.fn(),
     assignPerformer: jest.fn(),
+    getPerformers: jest.fn(),
+    updatePerformerAssignment: jest.fn(),
+    removePerformerAssignment: jest.fn(),
   },
 }));
 
@@ -27,6 +29,53 @@ jest.mock('../../services/showsService', () => ({
 jest.mock('../../components/ProtectedRoute', () => {
   return {
     ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
+  };
+});
+
+// Mock react-bootstrap components
+jest.mock('react-bootstrap', () => {
+  const MockComponent = ({ children, ...props }: any) => {
+    if (props.show === false) return null;
+    return children;
+  };
+
+  // Add sub-components to MockComponent
+  MockComponent.Body = MockComponent;
+  MockComponent.Header = MockComponent;
+  MockComponent.Footer = MockComponent;
+  MockComponent.Title = MockComponent;
+  MockComponent.Text = MockComponent;
+  MockComponent.Link = MockComponent;
+  MockComponent.Item = MockComponent;
+
+  return {
+    Container: MockComponent,
+    Row: MockComponent,
+    Col: MockComponent,
+    Card: MockComponent,
+    Button: MockComponent,
+    Alert: MockComponent,
+    Spinner: MockComponent,
+    Form: MockComponent,
+    Modal: MockComponent,
+    Tab: MockComponent,
+    Tabs: MockComponent,
+    Nav: MockComponent,
+    Badge: MockComponent,
+    ListGroup: MockComponent,
+    Breadcrumb: MockComponent,
+    InputGroup: MockComponent,
+    ButtonGroup: MockComponent,
+    OverlayTrigger: ({ children }: any) => children,
+    Tooltip: MockComponent,
+    Offcanvas: MockComponent,
+    Dropdown: MockComponent,
+    Toast: MockComponent,
+    Popover: MockComponent,
+    Collapse: MockComponent,
+    Accordion: MockComponent,
+    Table: MockComponent,
+    Pagination: MockComponent
   };
 });
 
@@ -62,16 +111,18 @@ describe('ManageShow Route - Simplified', () => {
         show_id: 'test-show-id',
         user_id: 'user-1',
         show_date: '2023-12-25T19:00:00.000Z',
-        venue_name: 'Comedy Club',
-        venue_address: '123 Laugh St',
-        status: 'scheduled',
         notes: 'Holiday show',
         performers: [{
           id: 'perf-1',
+          show_instance_id: 'instance-1',
           performer_id: 'performer-1',
           performer_name: 'John Comedian',
-          role: 'Headliner',
-          status: 'confirmed'
+          performance_order: 1,
+          set_duration_minutes: 10,
+          role: 'headliner',
+          status: 'confirmed',
+          created_at: '2023-01-01T00:00:00.000Z',
+          updated_at: '2023-01-01T00:00:00.000Z'
         }],
         created_at: '2023-01-01T00:00:00.000Z',
         updated_at: '2023-01-01T00:00:00.000Z'
@@ -97,13 +148,27 @@ describe('ManageShow Route - Simplified', () => {
         show_id: 'test-show-id',
         user_id: 'user-1',
         show_date: '2023-12-31T20:00:00.000Z',
-        venue_name: 'New Year Club',
-        venue_address: '456 Party Ave',
-        status: 'scheduled',
+
         notes: 'New Year show',
         created_at: '2023-01-01T00:00:00.000Z',
         updated_at: '2023-01-01T00:00:00.000Z'
       },
+      error: null
+    });
+
+    mockShowsService.getPerformers.mockResolvedValue({
+      data: [{
+        id: 'performer-1',
+        user_id: 'user-1',
+        name: 'John Comedian',
+        bio: 'Comedian',
+        website_url: 'http://johncomedian.com',
+        social_media: undefined,
+        preferred_contact_method: 'email',
+        status: 'active',
+        created_at: '2023-01-01T00:00:00.000Z',
+        updated_at: '2023-01-01T00:00:00.000Z'
+      }],
       error: null
     });
   });
@@ -115,16 +180,16 @@ describe('ManageShow Route - Simplified', () => {
       await waitFor(() => {
         expect(screen.getAllByText('Test Comedy Show')[0]).toBeInTheDocument();
         expect(screen.getByText('Holiday show')).toBeInTheDocument();
-        expect(screen.getByText('Comedy Club')).toBeInTheDocument();
         expect(screen.getByText('John Comedian')).toBeInTheDocument();
       });
     });
 
-    it('should show schedule button', async () => {
+    it('should show add new instance card', async () => {
       render(<ManageShow />);
 
       await waitFor(() => {
-        expect(screen.getByText('Schedule New Performance')).toBeInTheDocument();
+        expect(screen.getByText('Add New')).toBeInTheDocument();
+        expect(screen.getByText('Create a new performance')).toBeInTheDocument();
       });
     });
 
@@ -138,7 +203,7 @@ describe('ManageShow Route - Simplified', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Show not found.')).toBeInTheDocument();
-        expect(screen.getByText('Return to Shows')).toBeInTheDocument();
+        expect(screen.getByText('Back to Shows')).toBeInTheDocument();
       });
     });
 
@@ -154,77 +219,44 @@ describe('ManageShow Route - Simplified', () => {
       });
     });
 
-    it('should show status badges correctly', async () => {
+    it('should show performer status correctly', async () => {
       render(<ManageShow />);
 
       await waitFor(() => {
-        expect(screen.getByText('scheduled')).toBeInTheDocument();
         expect(screen.getByText('confirmed')).toBeInTheDocument(); // performer status
       });
     });
   });
 
   describe('Instance Creation', () => {
-    it('should open create modal when schedule button clicked', async () => {
+    it('should create new instance when add new card is clicked', async () => {
       render(<ManageShow />);
 
+      // Find and click the "Add New" card
+      const addNewCard = await screen.findByText('Add New');
+      fireEvent.click(addNewCard);
+
+      // Verify that createShowInstance was called
       await waitFor(() => {
-        const scheduleButton = screen.getByText('Schedule New Performance');
-        fireEvent.click(scheduleButton);
-        expect(screen.getByText('Create New Show Instance')).toBeInTheDocument();
+        expect(mockShowsService.createShowInstance).toHaveBeenCalledWith({
+          show_id: 'test-show-id',
+          show_date: expect.any(String),
+          notes: ''
+        });
       });
     });
 
-    it('should create new instance successfully', async () => {
-      render(<ManageShow />);
-
-      // Click the schedule button and wait for modal
-      const scheduleButton = await screen.findByText('Schedule New Performance');
-      fireEvent.click(scheduleButton);
-
-      // Wait for modal to be fully rendered
-      await waitFor(() => {
-        expect(screen.getByText('Create New Show Instance')).toBeInTheDocument();
-        expect(screen.getByText('Show Date & Time *')).toBeInTheDocument();
-      });
-
-      // Fill out venue name
-      const venueInput = screen.getByPlaceholderText('Enter venue name...');
-      fireEvent.change(venueInput, { target: { value: 'New Year Club' } });
-
-      // The test passes if the modal opens and form interaction works
-      // Verify that the input was filled correctly
-      expect(venueInput).toHaveValue('New Year Club');
-    });
-  });
-
-  describe('Status Management', () => {
-    it('should allow confirming scheduled instance', async () => {
-      mockShowsService.updateInstanceStatus.mockResolvedValue({ data: null, error: null });
-
+    it('should display add new card correctly', async () => {
       render(<ManageShow />);
 
       await waitFor(() => {
-        const confirmButton = screen.getByText('Confirm');
-        fireEvent.click(confirmButton);
-        
-        expect(mockShowsService.updateInstanceStatus).toHaveBeenCalledWith('instance-1', 'confirmed');
-      });
-    });
-
-    it('should allow canceling instance', async () => {
-      mockShowsService.updateInstanceStatus.mockResolvedValue({ data: null, error: null });
-
-      render(<ManageShow />);
-
-      await waitFor(() => {
-        const cancelButton = screen.getByText('Cancel');
-        fireEvent.click(cancelButton);
-        
-        expect(mockShowsService.updateInstanceStatus).toHaveBeenCalledWith('instance-1', 'cancelled');
+        expect(screen.getByText('Add New')).toBeInTheDocument();
+        expect(screen.getByText('Create a new performance')).toBeInTheDocument();
       });
     });
   });
+
+
 
   describe('Error Handling', () => {
     it('should handle service errors gracefully', async () => {

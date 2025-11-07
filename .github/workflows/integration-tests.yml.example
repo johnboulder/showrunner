@@ -1,0 +1,68 @@
+name: Integration Tests
+
+on:
+  push:
+    branches: [ main, develop, '**-fine-grained-authorization' ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  integration-tests:
+    name: Run Integration Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Start Docker services
+        run: docker-compose -f docker-compose.integration.yml up -d
+      
+      - name: Wait for PostgreSQL
+        run: |
+          echo "Waiting for PostgreSQL to be ready..."
+          timeout 60 bash -c 'until docker exec showrunner_test_db pg_isready -U postgres; do sleep 1; done'
+          echo "PostgreSQL is ready"
+      
+      - name: Wait for PostgREST
+        run: |
+          echo "Waiting for PostgREST to be ready..."
+          timeout 60 bash -c 'until curl -sf http://localhost:3003/ > /dev/null; do sleep 1; done'
+          echo "PostgREST is ready"
+      
+      - name: Wait for GoTrue
+        run: |
+          echo "Waiting for GoTrue to be ready..."
+          timeout 60 bash -c 'until curl -sf http://localhost:9998/health > /dev/null; do sleep 1; done'
+          echo "GoTrue is ready"
+      
+      - name: Show service status
+        run: docker-compose -f docker-compose.integration.yml ps
+      
+      - name: Run integration tests
+        run: npm run test:integration:run
+        env:
+          CI: true
+      
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          echo "=== PostgreSQL Logs ==="
+          docker-compose -f docker-compose.integration.yml logs test-db
+          echo "=== GoTrue Logs ==="
+          docker-compose -f docker-compose.integration.yml logs test-auth
+          echo "=== PostgREST Logs ==="
+          docker-compose -f docker-compose.integration.yml logs test-rest
+      
+      - name: Stop Docker services
+        if: always()
+        run: docker-compose -f docker-compose.integration.yml down -v

@@ -21,7 +21,6 @@ jest.mock('../../services/showsService', () => ({
     getVenues: jest.fn(),
     getShowAnalytics: jest.fn(),
     assignPerformer: jest.fn(),
-    updateInstanceStatus: jest.fn(),
     recordTicketSales: jest.fn(),
   },
 }));

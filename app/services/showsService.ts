@@ -6,6 +6,9 @@ export interface Show {
   title: string;
   notes?: string;  // Basic production notes
   status: ShowStatus;
+  venue_address?: string;
+  default_invite_message?: string;
+  default_set_duration_minutes?: number;
   created_at: string;
   updated_at: string;
 }
@@ -15,21 +18,63 @@ export interface ShowInstance {
   show_id: string;
   user_id: string;
   show_date: string;
-  venue_name?: string;
-  venue_address?: string;
-  status: InstanceStatus;
   notes?: string;
   performers?: PerformerAssignment[];
   created_at: string;
   updated_at: string;
 }
 
+export interface Performer {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  bio?: string;
+  website_url?: string;
+  social_media?: { [key: string]: string };
+  preferred_contact_method: 'email' | 'phone' | 'both';
+  status: 'active' | 'inactive' | 'pending';
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PerformerAssignment {
   id: string;
+  show_instance_id: string;
   performer_id: string;
   performer_name: string;
-  role: string;
-  status: 'confirmed' | 'pending' | 'declined';
+  performance_order: number;
+  set_duration_minutes: number;
+  role: 'comedian' | 'host' | 'feature' | 'headliner' | 'guest';
+  status: 'invited' | 'confirmed' | 'declined' | 'no_show';
+  invited_at?: string;
+  confirmed_at?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatePerformerData {
+  name: string;
+  email?: string;
+  phone?: string;
+  bio?: string;
+  website_url?: string;
+  social_media?: { [key: string]: string };
+  preferred_contact_method?: 'email' | 'phone' | 'both';
+  status?: 'active' | 'inactive' | 'pending';
+  notes?: string;
+}
+
+export interface CreatePerformerAssignmentData {
+  show_instance_id: string;
+  performer_id: string;
+  performance_order?: number;
+  set_duration_minutes?: number;
+  role?: 'comedian' | 'host' | 'feature' | 'headliner' | 'guest';
+  status?: 'invited' | 'confirmed' | 'declined' | 'no_show';
+  notes?: string;
 }
 
 export interface Venue {
@@ -50,13 +95,7 @@ export type ShowStatus =
   | 'archived' 
   | 'cancelled';
 
-export type InstanceStatus = 
-  | 'scheduled' 
-  | 'confirmed' 
-  | 'in_progress' 
-  | 'completed' 
-  | 'cancelled'
-  | 'archived';
+
 
 export interface CreateShowData {
   title: string;
@@ -67,9 +106,6 @@ export interface CreateShowData {
 export interface CreateShowInstanceData {
   show_id: string;
   show_date: string;
-  venue_name?: string;
-  venue_address?: string;
-  status?: InstanceStatus;
   notes?: string;
 }
 
@@ -193,105 +229,54 @@ export const showsService = {
 
   // Enhanced Show Management Methods
   async getShowsWithFilters(filters?: ShowSearchFilters): Promise<{ data: Show[] | null; error: any }> {
-    // For now, return mock data with simplified features
-    const mockShows: Show[] = [
-      {
-        id: '1',
-        user_id: 'user1',
-        title: 'Comedy Night Spectacular',
-        notes: 'Stand-up comedy show featuring local performers',
-        status: 'active',
-        created_at: '2024-10-01T10:00:00Z',
-        updated_at: '2024-10-01T10:00:00Z'
-      },
-      {
-        id: '2',
-        user_id: 'user1',
-        title: 'Open Mic Comedy',
-        notes: 'Weekly open mic for new comedians',
-        status: 'active',
-        created_at: '2024-10-02T14:00:00Z',
-        updated_at: '2024-10-02T14:00:00Z'
-      },
-      {
-        id: '3',
-        user_id: 'user1',
-        title: 'Comedy Workshop',
-        notes: 'Workshop for developing comedy material',
-        status: 'draft',
-        created_at: '2024-10-03T09:00:00Z',
-        updated_at: '2024-10-03T09:00:00Z'
-      }
-    ];
-
-    // Apply filters if provided
-    let filteredShows = mockShows;
-    if (filters) {
-      if (filters.status) {
-        filteredShows = filteredShows.filter(show => 
-          filters.status!.includes(show.status)
-        );
-      }
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
     }
 
-    return { data: filteredShows, error: null };
+    let query = supabase
+      .from('shows')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    // Apply filters if provided
+    if (filters?.status && filters.status.length > 0) {
+      query = query.in('status', filters.status);
+    }
+
+    const { data, error } = await query;
+
+    return { data, error };
   },
 
   async getShowInstancesEnhanced(showId: string): Promise<{ data: ShowInstance[] | null; error: any }> {
-    // Mock simplified show instances
-    const mockInstances: ShowInstance[] = [
-      {
-        id: '1',
-        show_id: showId,
-        user_id: 'user1',
-        show_date: '2024-10-25T19:30:00Z',
-        venue_name: 'The Laugh Track',
-        venue_address: '123 Comedy Lane, Austin, TX',
-        status: 'confirmed',
-        notes: 'Special Halloween theme show',
-        performers: [
-          {
-            id: 'pa1',
-            performer_id: 'p1',
-            performer_name: 'Sarah Johnson',
-            role: 'Headliner',
-            status: 'confirmed'
-          },
-          {
-            id: 'pa2',
-            performer_id: 'p2',
-            performer_name: 'Mike Chen',
-            role: 'Opening Act',
-            status: 'confirmed'
-          }
-        ],
-        created_at: '2024-10-01T10:00:00Z',
-        updated_at: '2024-10-20T15:30:00Z'
-      },
-      {
-        id: '2',
-        show_id: showId,
-        user_id: 'user1',
-        show_date: '2024-11-15T20:00:00Z',
-        venue_name: 'Downtown Theater',
-        venue_address: '456 Main St, Austin, TX',
-        status: 'scheduled',
-        notes: 'Thanksgiving special event',
-        performers: [
-          {
-            id: 'pa3',
-            performer_id: 'p3',
-            performer_name: 'Alex Rivera',
-            role: 'Featured Comedian',
-            status: 'pending'
-          }
-        ],
-        created_at: '2024-10-01T10:00:00Z',
-        updated_at: '2024-10-01T10:00:00Z'
-      }
-    ];
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
+    }
 
-    return { data: mockInstances, error: null };
+    const { data, error } = await supabase
+      .from('show_instances')
+      .select('*')
+      .eq('show_id', showId)
+      .eq('user_id', user.id)
+      .order('show_date', { ascending: true });
+
+    if (error) {
+      return { data: null, error };
+    }
+
+    // Transform data to include empty performers array for now
+    // TODO: Add performer assignment functionality later
+    const enhancedInstances: ShowInstance[] = (data || []).map(instance => ({
+      ...instance,
+      performers: []
+    }));
+
+    return { data: enhancedInstances, error: null };
   },
 
   async getVenues(): Promise<{ data: Venue[] | null; error: any }> {
@@ -330,21 +315,180 @@ export const showsService = {
 
 
 
-  async assignPerformer(instanceId: string, assignment: Omit<PerformerAssignment, 'id'>): Promise<{ data: PerformerAssignment | null; error: any }> {
-    const newAssignment: PerformerAssignment = {
-      id: `pa_${Date.now()}`,
-      ...assignment
-    };
+  // Performer Management
+  async getPerformers(): Promise<{ data: Performer[] | null; error: any }> {
+    const { data: { user } } = await supabase.auth.getUser();
     
-    console.log('Assigning performer:', newAssignment);
-    return { data: newAssignment, error: null };
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
+    }
+
+    // Get performers that are assigned to this user's shows
+    const { data, error } = await supabase
+      .from('performers')
+      .select(`
+        *,
+        show_instance_performers!inner(
+          show_instances!inner(
+            user_id
+          )
+        )
+      `)
+      .eq('show_instance_performers.show_instances.user_id', user.id)
+      .order('name', { ascending: true });
+    
+    return { data, error };
   },
 
-  async updateInstanceStatus(instanceId: string, status: InstanceStatus): Promise<{ data: ShowInstance | null; error: any }> {
-    console.log(`Updating instance ${instanceId} status to ${status}`);
-    // Mock successful update
-    return { data: null, error: null };
+  async createPerformer(performerData: CreatePerformerData): Promise<{ data: Performer | null; error: any }> {
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
+    }
+
+    const { data, error } = await supabase
+      .from('performers')
+      .insert([performerData])
+      .select()
+      .single();
+
+    return { data, error };
   },
+
+  async updatePerformer(id: string, performerData: Partial<CreatePerformerData>): Promise<{ data: Performer | null; error: any }> {
+    const { data, error } = await supabase
+      .from('performers')
+      .update({
+        ...performerData,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    return { data, error };
+  },
+
+  async deletePerformer(id: string): Promise<{ error: any }> {
+    const { error } = await supabase
+      .from('performers')
+      .delete()
+      .eq('id', id);
+
+    return { error };
+  },
+
+  // Performer Assignment Management
+  async getPerformerAssignments(instanceId: string): Promise<{ data: PerformerAssignment[] | null; error: any }> {
+    const { data, error } = await supabase
+      .from('show_instance_performers')
+      .select(`
+        *,
+        performers!inner(name)
+      `)
+      .eq('show_instance_id', instanceId)
+      .order('performance_order', { ascending: true });
+    
+    return { data, error };
+  },
+
+  async assignPerformer(assignmentData: CreatePerformerAssignmentData): Promise<{ data: PerformerAssignment | null; error: any }> {
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
+    }
+
+    const { data, error } = await supabase
+      .from('show_instance_performers')
+      .insert([
+        {
+          ...assignmentData,
+          user_id: user.id,
+        }
+      ])
+      .select()
+      .single();
+
+    return { data, error };
+  },
+
+  async updatePerformerAssignment(id: string, assignmentData: Partial<CreatePerformerAssignmentData>): Promise<{ data: PerformerAssignment | null; error: any }> {
+    const { data, error } = await supabase
+      .from('show_instance_performers')
+      .update({
+        ...assignmentData,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    return { data, error };
+  },
+
+  async removePerformerAssignment(id: string): Promise<{ error: any }> {
+    const { error } = await supabase
+      .from('show_instance_performers')
+      .delete()
+      .eq('id', id);
+
+    return { error };
+  },
+
+  async reorderPerformers(instanceId: string, performerOrders: Array<{ id: string; order: number }>): Promise<{ error: any }> {
+    const updates = performerOrders.map(({ id, order }) =>
+      supabase
+        .from('show_instance_performers')
+        .update({ 
+          performance_order: order,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', id)
+        .eq('show_instance_id', instanceId)
+    );
+
+    const results = await Promise.all(updates);
+    const error = results.find(result => result.error)?.error;
+
+    return { error };
+  },
+
+  async invitePerformer(assignmentId: string): Promise<{ error: any }> {
+    // Mock invite functionality - will be implemented later
+    console.log('Sending invite to performer assignment:', assignmentId);
+    
+    const { data, error } = await supabase
+      .from('show_instance_performers')
+      .update({
+        status: 'invited',
+        invited_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', assignmentId);
+
+    return { error };
+  },
+
+  async inviteAllPerformers(instanceId: string): Promise<{ error: any }> {
+    // Mock bulk invite functionality - will be implemented later
+    console.log('Sending invites to all performers for instance:', instanceId);
+    
+    const { data, error } = await supabase
+      .from('show_instance_performers')
+      .update({
+        status: 'invited',
+        invited_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('show_instance_id', instanceId)
+      .neq('status', 'invited'); // Don't re-invite already invited performers
+
+    return { error };
+  },
+
+
 
   async duplicateShowInstance(instanceId: string, newDate?: string): Promise<{ data: ShowInstance | null; error: any }> {
     const { data: { user } } = await supabase.auth.getUser();
@@ -364,13 +508,10 @@ export const showsService = {
       return { data: null, error: fetchError || { message: 'Instance not found' } };
     }
 
-    // Create duplicate with new date and reset status
+    // Create duplicate with new date
     const duplicateData: CreateShowInstanceData = {
       show_id: originalInstance.show_id,
       show_date: newDate || originalInstance.show_date,
-      venue_name: originalInstance.venue_name,
-      venue_address: originalInstance.venue_address,
-      status: 'scheduled', // Reset to scheduled
       notes: originalInstance.notes
     };
 
@@ -388,19 +529,6 @@ export const showsService = {
     return { data, error };
   },
 
-  async archiveShowInstance(instanceId: string): Promise<{ data: ShowInstance | null; error: any }> {
-    // Archive by updating status to archived
-    const { data, error } = await supabase
-      .from('show_instances')
-      .update({
-        status: 'archived',
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', instanceId)
-      .select()
-      .single();
 
-    return { data, error };
-  }
 
 };
