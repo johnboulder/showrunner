@@ -8,7 +8,7 @@ services:
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+      POSTGRES_PASSWORD: super-secret-jwt-token-with-at-least-32-characters-long
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres
     volumes:
@@ -29,12 +29,12 @@ services:
       API_EXTERNAL_URL: http://localhost:9999
 
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://postgres:your-super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres?search_path=auth
 
       GOTRUE_SITE_URL: http://localhost:3000
       GOTRUE_URI_ALLOW_LIST: http://localhost:3000
 
-      GOTRUE_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      GOTRUE_JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
 
@@ -65,22 +65,22 @@ services:
     ports:
       - "3001:3000"
     environment:
-      PGRST_DB_URI: postgres://postgres:your-super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres
+      PGRST_DB_URI: postgres://postgres:super-secret-jwt-token-with-at-least-32-characters-long@db:5432/postgres
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
-      PGRST_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      PGRST_JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
       PGRST_DB_USE_LEGACY_GUCS: false
 
   # Supabase Studio (Database Admin UI)
   studio:
-    image: supabase/studio:20231103-ce42139
+    image: supabase/studio:latest
     container_name: supabase_studio
     restart: unless-stopped
     ports:
       - "3002:3000"
     environment:
       STUDIO_PG_META_URL: http://meta:8080
-      POSTGRES_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+      POSTGRES_PASSWORD: super-secret-jwt-token-with-at-least-32-characters-long
 
   # Supabase Meta (Database metadata API)
   meta:
@@ -97,7 +97,7 @@ services:
       PG_META_DB_NAME: postgres
       PG_META_DB_USER: postgres
       PG_META_DB_PORT: 5432
-      PG_META_DB_PASSWORD: your-super-secret-jwt-token-with-at-least-32-characters-long
+      PG_META_DB_PASSWORD: super-secret-jwt-token-with-at-least-32-characters-long
 
 volumes:
   db_data:

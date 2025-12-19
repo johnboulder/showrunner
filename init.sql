@@ -1,43 +1,8 @@
 -- Enable the auth schema and extensions
 CREATE SCHEMA IF NOT EXISTS auth;
 
--- Create the auth.users table (this mirrors Supabase's auth schema)
-CREATE TABLE IF NOT EXISTS auth.users (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email VARCHAR(255) UNIQUE NOT NULL,
-    encrypted_password VARCHAR(255),
-    email_confirmed_at TIMESTAMP WITH TIME ZONE,
-    invited_at TIMESTAMP WITH TIME ZONE,
-    confirmation_token VARCHAR(255),
-    confirmation_sent_at TIMESTAMP WITH TIME ZONE,
-    recovery_token VARCHAR(255),
-    recovery_sent_at TIMESTAMP WITH TIME ZONE,
-    email_change_token_new VARCHAR(255),
-    email_change VARCHAR(255),
-    email_change_sent_at TIMESTAMP WITH TIME ZONE,
-    last_sign_in_at TIMESTAMP WITH TIME ZONE,
-    raw_app_meta_data JSONB,
-    raw_user_meta_data JSONB,
-    is_super_admin BOOLEAN,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    phone VARCHAR(15),
-    phone_confirmed_at TIMESTAMP WITH TIME ZONE,
-    phone_change VARCHAR(15),
-    phone_change_token VARCHAR(255),
-    phone_change_sent_at TIMESTAMP WITH TIME ZONE,
-    confirmed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    email_change_token_current VARCHAR(255) DEFAULT '',
-    email_change_confirm_status SMALLINT DEFAULT 0,
-    banned_until TIMESTAMP WITH TIME ZONE,
-    reauthentication_token VARCHAR(255),
-    reauthentication_sent_at TIMESTAMP WITH TIME ZONE,
-    is_sso_user BOOLEAN NOT NULL DEFAULT FALSE,
-    deleted_at TIMESTAMP WITH TIME ZONE
-);
-
--- Create RLS policies
-ALTER TABLE auth.users ENABLE ROW LEVEL SECURITY;
+-- Note: auth.users table will be created by GoTrue service
+-- We just need to ensure the auth schema exists
 
 -- Create anon and authenticated roles
 DO $$
@@ -56,6 +21,20 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA auth TO anon, authenticated;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA auth TO anon, authenticated;
 GRANT ALL ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated;
+
+-- Create auth.uid() function (mimics Supabase's JWT-based auth)
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID AS $$
+  SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid;
+$$ LANGUAGE sql STABLE;
+
+-- Create auth.role() function
+CREATE OR REPLACE FUNCTION auth.role() RETURNS TEXT AS $$
+  SELECT COALESCE(current_setting('request.jwt.claim.role', true), 'anon');
+$$ LANGUAGE sql STABLE;
+
+-- Grant execute permissions on auth functions
+GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated;
 
 -- Create your application tables
 CREATE TABLE IF NOT EXISTS public.user_configurations (

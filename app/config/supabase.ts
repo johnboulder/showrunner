@@ -1,11 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 
 // Safely read Vite env vars without dynamically accessing import.meta.env
-function readViteVarDirect(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
+function readViteVarDirect(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY' | 'VITE_SUPABASE_AUTH_URL'): string | undefined {
   try {
     // Access properties directly so Vite can statically analyze
     if (key === 'VITE_SUPABASE_URL') return import.meta.env.VITE_SUPABASE_URL;
     if (key === 'VITE_SUPABASE_ANON_KEY') return import.meta.env.VITE_SUPABASE_ANON_KEY;
+    if (key === 'VITE_SUPABASE_AUTH_URL') return import.meta.env.VITE_SUPABASE_AUTH_URL;
   } catch {
     // Not in a context that supports import.meta
   }
@@ -13,7 +14,7 @@ function readViteVarDirect(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'):
 }
 
 // Fallbacks: Jest provides globalThis.import.meta.env; Node SSR can use process.env
-function readEnv(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
+function readEnv(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY' | 'VITE_SUPABASE_AUTH_URL'): string | undefined {
   return (
     readViteVarDirect(key) ||
     (globalThis as any)?.import?.meta?.env?.[key] ||
@@ -23,17 +24,23 @@ function readEnv(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | 
 
 const supabaseUrl = readEnv('VITE_SUPABASE_URL');
 const supabaseAnonKey = readEnv('VITE_SUPABASE_ANON_KEY');
+const supabaseAuthUrl = readEnv('VITE_SUPABASE_AUTH_URL');
 
 if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY. Add them to .env.local (or your environment) and restart the dev server.');
 }
 
+// Create the Supabase client with custom auth URL if provided (for local dev)
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: true,
-    flowType: 'pkce'
+    flowType: 'pkce',
+    // Use custom auth URL if provided (for local Docker setup where auth is on different port)
+    ...(supabaseAuthUrl && {
+      url: supabaseAuthUrl
+    })
   }
 })
 
