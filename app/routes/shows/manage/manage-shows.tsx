@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
-import { ProtectedRoute } from '../components/ProtectedRoute';
-import { showsService, type Show, type ShowInstance } from '../services/showsService';
+import { Container, Row, Col, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
+import { ProtectedRoute } from '../../../components/ProtectedRoute';
+import { showsService, type Show, type ShowInstance } from '../../../services/showsService';
+import { ShowInstanceCard } from './components/show-instance-card';
 
 export const meta = () => {
   return [{ title: 'Manage Show - Showrunner' }, { name: 'description', content: 'Manage show instances' }];
@@ -21,6 +22,11 @@ function ManageShow() {
   const [newInstanceDate, setNewInstanceDate] = useState('');
   const [newInstanceTime, setNewInstanceTime] = useState('');
   const [newInstanceNotes, setNewInstanceNotes] = useState('');
+
+  // Track list items and dirty state for each instance
+  const [instanceListItems, setInstanceListItems] = useState<Record<string, string[]>>({});
+  const [dirtyInstances, setDirtyInstances] = useState<Set<string>>(new Set());
+  const [savingInstances, setSavingInstances] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (showId) {
@@ -98,13 +104,52 @@ function ManageShow() {
     }
   };
 
-  const formatDateTime = (dateTimeString: string) => {
-    const date = new Date(dateTimeString);
-    return {
-      date: date.toLocaleDateString(),
-      time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
+  const handleInstanceDelete = (instanceId: string) => {
+    // Remove the deleted instance from the state
+    setInstances(instances.filter(instance => instance.id !== instanceId));
   };
+
+  const handleInstanceListChange = (instanceId: string, items: string[]) => {
+    setInstanceListItems(prev => ({ ...prev, [instanceId]: items }));
+  };
+
+  const handleInstanceDirtyChange = (instanceId: string, isDirty: boolean) => {
+    setDirtyInstances(prev => {
+      const newSet = new Set(prev);
+      if (isDirty) {
+        newSet.add(instanceId);
+      } else {
+        newSet.delete(instanceId);
+      }
+      return newSet;
+    });
+  };
+
+  const handleInstanceSave = async (instanceId: string) => {
+    setSavingInstances(prev => new Set(prev).add(instanceId));
+
+    try {
+      // TODO: Implement actual save logic to update the show instance with list items
+      // For now, just simulate a save
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      // Clear dirty state after successful save
+      setDirtyInstances(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(instanceId);
+        return newSet;
+      });
+    } catch (err) {
+      setError('Failed to save show instance');
+    } finally {
+      setSavingInstances(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(instanceId);
+        return newSet;
+      });
+    }
+  };
+
 
   if (isLoading) {
     return (
@@ -169,31 +214,20 @@ function ManageShow() {
           </div>
         ) : (
           <Row>
-            {instances.map((instance) => {
-              const { date, time } = formatDateTime(instance.show_date);
-              return (
-                <Col key={instance.id} md={6} lg={4} className="mb-4">
-                  <Card className="h-100">
-                    <Card.Body className="d-flex flex-column">
-                      <div className="mb-3">
-                        <h5 className="mb-1">{date}</h5>
-                        <h6 className="text-primary">{time}</h6>
-                      </div>
-                      {instance.notes && (
-                        <Card.Text className="text-muted flex-grow-1">
-                          {instance.notes}
-                        </Card.Text>
-                      )}
-                      <div className="mt-auto">
-                        <small className="text-muted">
-                          Created: {new Date(instance.created_at).toLocaleDateString()}
-                        </small>
-                      </div>
-                    </Card.Body>
-                  </Card>
-                </Col>
-              );
-            })}
+            {instances.map((instance) => (
+              <Col key={instance.id} md={6} lg={4} className="mb-4">
+                <ShowInstanceCard
+                  instance={instance}
+                  listItems={instanceListItems[instance.id] || []}
+                  onListItemsChange={(items) => handleInstanceListChange(instance.id, items)}
+                  isDirty={dirtyInstances.has(instance.id)}
+                  onDirtyChange={(isDirty) => handleInstanceDirtyChange(instance.id, isDirty)}
+                  isSaving={savingInstances.has(instance.id)}
+                  onSave={() => handleInstanceSave(instance.id)}
+                  onDelete={handleInstanceDelete}
+                />
+              </Col>
+            ))}
           </Row>
         )}
 

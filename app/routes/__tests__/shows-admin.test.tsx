@@ -74,7 +74,7 @@ describe('Shows and Admin Routes', () => {
     let ShowsComponent: React.ComponentType;
 
     beforeEach(async () => {
-      const module = await import('../../routes/shows');
+      const module = await import('../shows/shows');
       ShowsComponent = module.default;
     });
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useParams, useNavigate } from 'react-router';
-import ManageShow from '../shows.$showId.manage';
-import { showsService } from '../../services/showsService';
+import ManageShow from '../manage-shows';
+import { showsService } from '../../../../services/showsService';
 
 // Mock the router hooks
 jest.mock('react-router', () => ({
@@ -11,20 +11,20 @@ jest.mock('react-router', () => ({
 }));
 
 // Mock the shows service
-jest.mock('../../services/showsService');
+jest.mock('../../../../services/showsService');
 
 // Create stable mocks and mock config via getters
 const mockSupabase = { auth: {}, from: jest.fn() };
 const mockAuthHelpers = {} as any;
 
 // Mock the config
-jest.mock('../../config/supabase', () => ({
+jest.mock('../../../../config/supabase', () => ({
   get supabase() { return mockSupabase; },
   get authHelpers() { return mockAuthHelpers; }
 }));
 
 // Mock ProtectedRoute
-jest.mock('../../components/ProtectedRoute', () => {
+jest.mock('../../../../components/ProtectedRoute', () => {
   return {
     ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
   };
