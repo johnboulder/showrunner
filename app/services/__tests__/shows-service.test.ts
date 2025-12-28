@@ -13,7 +13,7 @@ jest.mock('../../config/supabase', () => ({
   get supabase() { return mockSupabase; }
 }));
 
-import { showsService, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../showsService';
+import { showsService, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../shows-service';
 
 // Test data factories
 const createMockShow = (overrides: Partial<Show> = {}): Show => ({

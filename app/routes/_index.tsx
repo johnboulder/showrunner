@@ -1,5 +1,5 @@
 import { Container, Row, Col, Card, Button } from 'react-bootstrap';
-import { useAuth } from '../contexts/SupabaseAuthContext';
+import { useAuth } from '../contexts/supabase-auth-context';
 import { useNavigate } from 'react-router';
 
 export default function Home() {

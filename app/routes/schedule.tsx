@@ -14,10 +14,10 @@ import {
   Modal,
   InputGroup
 } from 'react-bootstrap';
-import { ProtectedRoute } from '../components/ProtectedRoute';
-import { CalendarEventCard } from '../components/CalendarEventCard';
-import { useRole, PERMISSIONS } from '../contexts/RoleContext';
-import { calendarService, type ShowEvent, type CalendarFilters, type CreateShowEvent, type Venue } from '../services/calendarService';
+import { ProtectedRoute } from '../components/protected-route';
+import { CalendarEventCard } from '../components/calendar-event-card';
+import { useRole, PERMISSIONS } from '../contexts/role-context';
+import { calendarService, type ShowEvent, type CalendarFilters, type CreateShowEvent, type Venue } from '../services/calendar-service';
 
 export function meta() {
   return [

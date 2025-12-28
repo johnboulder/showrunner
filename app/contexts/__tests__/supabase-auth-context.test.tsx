@@ -54,7 +54,7 @@ delete (window as any).location;
 };
 
 // Import after mocking
-import { AuthProvider, useAuth } from '../SupabaseAuthContext';
+import { AuthProvider, useAuth } from '../supabase-auth-context';
 
 // Test wrapper component
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (

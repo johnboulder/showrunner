@@ -32,7 +32,7 @@ const mockSupabase = {
 
 
 // Import after mocking
-import { RoleService, PERMISSIONS } from '../roleService';
+import { RoleService, PERMISSIONS } from '../role-service';
 
 describe('RoleService', () => {
   let roleService: RoleService;

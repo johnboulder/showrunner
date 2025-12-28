@@ -10,10 +10,10 @@ import {
   Spinner,
   InputGroup
 } from 'react-bootstrap';
-import { ProtectedRoute } from '../components/ProtectedRoute';
-import { PerformerProfileCard } from '../components/PerformerProfileCard';
-import { useRole, PERMISSIONS } from '../contexts/RoleContext';
-import { performerService, type PerformerProfile, type PerformerSearchCriteria } from '../services/performerService';
+import { ProtectedRoute } from '../components/protected-route';
+import { PerformerProfileCard } from '../components/performer-profile-card';
+import { useRole, PERMISSIONS } from '../contexts/role-context';
+import { performerService, type PerformerProfile, type PerformerSearchCriteria } from '../services/performer-service';
 
 const SPECIALTIES = [
   'comedy', 'music', 'magic', 'dance', 'acting', 'juggling',

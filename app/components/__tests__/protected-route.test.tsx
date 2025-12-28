@@ -4,8 +4,8 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { ProtectedRoute } from '../ProtectedRoute';
-import type { Role, Permission } from '../../contexts/RoleContext';
+import { ProtectedRoute } from '../protected-route';
+import type { Role, Permission } from '../../contexts/role-context';
 
 // Mock the contexts and components before importing
 const mockAuth = {

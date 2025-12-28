@@ -1,7 +1,7 @@
 import React from 'react';
-import { useAuth } from '../contexts/SupabaseAuthContext';
-import { useRole, type Role, type Permission } from '../contexts/RoleContext';
-import LoginPage from '../components/LoginPage';
+import { useAuth } from '../contexts/supabase-auth-context';
+import { useRole, type Role, type Permission } from '../contexts/role-context';
+import LoginPage from '../components/login-page';
 import { Container, Spinner, Alert } from 'react-bootstrap';
 import { Navigate } from 'react-router';
 

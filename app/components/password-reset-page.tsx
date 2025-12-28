@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner } from 'react-bootstrap';
-import { useAuth } from '../contexts/SupabaseAuthContext';
+import { useAuth } from '../contexts/supabase-auth-context';
 import { useSearchParams } from 'react-router';
 import { supabase } from '../config/supabase';
 

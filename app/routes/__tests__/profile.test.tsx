@@ -1,8 +1,8 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import Profile from '../profile';
-import { useAuth } from '../../contexts/SupabaseAuthContext';
-import { useRole } from '../../contexts/RoleContext';
+import { useAuth } from '../../contexts/supabase-auth-context';
+import { useRole } from '../../contexts/role-context';
 
 // Mock the contexts and config
 jest.mock('../../contexts/SupabaseAuthContext', () => ({

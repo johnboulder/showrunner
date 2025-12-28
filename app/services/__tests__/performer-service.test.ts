@@ -58,7 +58,7 @@ const mockSupabase: any = {
 };
 
 // Import the service class and types
-import { PerformerService, type PerformerSearchCriteria } from '../performerService';
+import { PerformerService, type PerformerSearchCriteria } from '../performer-service';
 
 // Sample DB row factory
 const mkDbRow = (overrides: Partial<any> = {}) => ({

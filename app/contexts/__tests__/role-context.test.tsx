@@ -59,7 +59,7 @@ import {
   useIsProducer,
   useIsPerformer,
   PERMISSIONS
-} from '../RoleContext';
+} from '../role-context';
 
 // Test wrapper component
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (

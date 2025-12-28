@@ -1,5 +1,5 @@
 import React from 'react';
-import { SupabaseLoginPage } from './SupabaseLoginPage';
+import { SupabaseLoginPage } from './supabase-login-page';
 
 const LoginPage: React.FC = () => {
   return <SupabaseLoginPage />;

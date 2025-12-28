@@ -1,8 +1,8 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PerformerProfileCard } from '../PerformerProfileCard';
-import type { PerformerProfile } from '../../services/performerService';
+import { PerformerProfileCard } from '../performer-profile-card';
+import type { PerformerProfile } from '../../services/performer-service';
 
 const makePerformer = (overrides: Partial<PerformerProfile> = {}): PerformerProfile => {
   const base: PerformerProfile = {

@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { calendarService, type ShowEvent, type CreateShowEvent } from '../calendarService';
+import { calendarService, type ShowEvent, type CreateShowEvent } from '../calendar-service';
 
 // Helper to build a Date at a specific local time
 const makeDate = (yyyy: number, mm: number, dd: number, hh = 0, mi = 0, ss = 0) => new Date(yyyy, mm - 1, dd, hh, mi, ss, 0);

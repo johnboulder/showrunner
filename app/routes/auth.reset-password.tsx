@@ -1,4 +1,4 @@
-import { PasswordResetPage } from '../components/PasswordResetPage';
+import { PasswordResetPage } from '../components/password-reset-page';
 
 export default function AuthResetPasswordRoute() {
   return <PasswordResetPage />;

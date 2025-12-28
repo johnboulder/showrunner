@@ -26,7 +26,7 @@ jest.mock('../../contexts/SupabaseAuthContext', () => ({
   }),
 }));
 
-import { SupabaseLoginPage } from '../SupabaseLoginPage';
+import { SupabaseLoginPage } from '../supabase-login-page';
 
 const createDeferred = <T,>() => {
   let resolve!: (value: T) => void;

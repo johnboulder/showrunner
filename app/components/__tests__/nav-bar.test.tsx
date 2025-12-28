@@ -5,8 +5,8 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { NavBar } from '../NavBar';
-import type { Role, Permission } from '../../contexts/RoleContext';
+import { NavBar } from '../nav-bar';
+import type { Role, Permission } from '../../contexts/role-context';
 
 // Mock the contexts before importing
 const mockAuth = {

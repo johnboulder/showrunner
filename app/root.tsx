@@ -8,9 +8,9 @@ import {
 } from 'react-router';
 
 import type { Route } from './+types/root';
-import { NavBar } from './components/NavBar';
-import { AuthProvider } from './contexts/SupabaseAuthContext';
-import { RoleProvider } from './contexts/RoleContext';
+import { NavBar } from './components/nav-bar';
+import { AuthProvider } from './contexts/supabase-auth-context';
+import { RoleProvider } from './contexts/role-context';
 import './app.css';
 
 export const links: Route.LinksFunction = () => [

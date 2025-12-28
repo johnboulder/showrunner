@@ -26,7 +26,7 @@ jest.mock('../../contexts/RoleContext', () => ({
 // Mock performerService
 const mockSearchPerformers = jest.fn();
 jest.mock('../../services/performerService', () => {
-  const original = jest.requireActual('../../services/performerService');
+  const original = jest.requireActual('../../services/performer-service');
   return {
     ...original,
     performerService: {
@@ -38,7 +38,7 @@ jest.mock('../../services/performerService', () => {
 // Import the module under test after mocks
 import PerformersDirectory from '../performers';
 
-type SearchResult = import('../../services/performerService').PerformerSearchResult;
+type SearchResult = import('../../services/performer-service').PerformerSearchResult;
 
 const makeResult = (names: string[], page = 1, totalPages = 1): { data: SearchResult; error: null } => ({
   data: {

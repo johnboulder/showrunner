@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { contactsService, type CreateContact } from '../contactsService';
+import { contactsService, type CreateContact } from '../contacts-service';
 
 // Freeze time for deterministic assertions where needed
 const FIXED_NOW = new Date('2025-10-19T12:00:00Z');

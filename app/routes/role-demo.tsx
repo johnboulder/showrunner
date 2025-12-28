@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Badge, Button, Alert, ListGroup, Spinner } from 'react-bootstrap';
-import { useAuth } from '../contexts/SupabaseAuthContext';
-import { useRole, PERMISSIONS, type Role, type Permission } from '../contexts/RoleContext';
+import { useAuth } from '../contexts/supabase-auth-context';
+import { useRole, PERMISSIONS, type Role, type Permission } from '../contexts/role-context';
 
 // Demo component to show role system integration
 const RoleSystemDemo: React.FC = () => {

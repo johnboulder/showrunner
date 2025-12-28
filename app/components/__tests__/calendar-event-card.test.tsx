@@ -2,8 +2,8 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CalendarEventCard } from '../CalendarEventCard';
-import type { ShowEvent, PerformerAssignment } from '../../services/calendarService';
+import { CalendarEventCard } from '../calendar-event-card';
+import type { ShowEvent, PerformerAssignment } from '../../services/calendar-service';
 
 // Helper to build a base event
 const makeEvent = (overrides: Partial<ShowEvent> = {}): ShowEvent => {

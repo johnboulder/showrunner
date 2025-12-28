@@ -43,9 +43,9 @@ import Login from '../login';
 // We'll import Profile differently to avoid circular imports
 const Profile = () => {
   const React = require('react');
-  const { ProtectedRoute } = require('../../components/ProtectedRoute');
-  const { useAuth } = require('../../contexts/SupabaseAuthContext');
-  const { useRole } = require('../../contexts/RoleContext');
+  const { ProtectedRoute } = require('../../components/protected-route');
+  const { useAuth } = require('../../contexts/supabase-auth-context');
+  const { useRole } = require('../../contexts/role-context');
   const { Container, Row, Col, Card, Badge } = require('react-bootstrap');
 
   const { user } = useAuth();

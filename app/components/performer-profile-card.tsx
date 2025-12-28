@@ -1,6 +1,6 @@
 import React from 'react';
 import { Card, Badge, Button, Row, Col } from 'react-bootstrap';
-import type { PerformerProfile } from '../services/performerService';
+import type { PerformerProfile } from '../services/performer-service';
 
 interface PerformerProfileCardProps {
   performer: PerformerProfile;

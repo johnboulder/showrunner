@@ -39,8 +39,8 @@ jest.mock('react-router', () => ({
   useSearchParams: () => [new URLSearchParams(), jest.fn()],
 }));
 
-import LoginPage from '../LoginPage';
-import { SupabaseLoginPage } from '../SupabaseLoginPage';
+import LoginPage from '../login-page';
+import { SupabaseLoginPage } from '../supabase-login-page';
 
 // Test wrapper
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (

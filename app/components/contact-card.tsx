@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Card, Badge, Button, Modal, Row, Col, ListGroup } from 'react-bootstrap';
-import type { Contact, CommunicationEntry } from '../services/contactsService';
+import type { Contact, CommunicationEntry } from '../services/contacts-service';
 
 interface ContactCardProps {
   contact: Contact;

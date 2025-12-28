@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner, Modal } from 'react-bootstrap';
-import { useAuth } from '~/contexts/SupabaseAuthContext';
+import { useAuth } from '~/contexts/supabase-auth-context';
 import { Navigate } from 'react-router';
 
 export const SupabaseLoginPage: React.FC = () => {

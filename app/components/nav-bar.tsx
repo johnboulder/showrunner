@@ -1,7 +1,7 @@
 import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootstrap';
 import { Link, useLocation } from 'react-router';
-import { useAuth } from '../contexts/SupabaseAuthContext';
-import { useRole, PERMISSIONS } from '../contexts/RoleContext';
+import { useAuth } from '../contexts/supabase-auth-context';
+import { useRole, PERMISSIONS } from '../contexts/role-context';
 import React from 'react';
 
 export function NavBar() {

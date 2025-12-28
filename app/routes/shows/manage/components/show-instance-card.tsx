@@ -4,8 +4,8 @@ import { FaTrash } from 'react-icons/fa';
 import type { ShowInstance } from '~/services/shows-service';
 import { showsService } from '~/services/shows-service';
 import {EditableList} from "~/routes/shows/manage/components/editable-list";
-import { useAuth } from '~/contexts/SupabaseAuthContext';
-import { useRole } from '~/contexts/RoleContext';
+import { useAuth } from '~/contexts/supabase-auth-context';
+import { useRole } from '~/contexts/role-context';
 
 interface ShowInstanceCardProps {
   instance: ShowInstance;

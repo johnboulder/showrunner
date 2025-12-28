@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { roleService, type Role, type Permission, PERMISSIONS } from '~/services/roleService';
-import { useAuth } from './SupabaseAuthContext';
+import { roleService, type Role, type Permission, PERMISSIONS } from '~/services/role-service';
+import { useAuth } from './supabase-auth-context';
 
 interface RoleContextType {
   // Role state
@@ -258,4 +258,4 @@ function checkPermissionInList(permission: Permission, permissions: Permission[]
 }
 
 // Re-export commonly used permissions and types for convenience
-export { PERMISSIONS, type Role, type Permission } from '../services/roleService';
+export { PERMISSIONS, type Role, type Permission } from '../services/role-service';

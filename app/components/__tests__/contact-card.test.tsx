@@ -1,8 +1,8 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ContactCard } from '../ContactCard';
-import type { Contact } from '../../services/contactsService';
+import { ContactCard } from '../contact-card';
+import type { Contact } from '../../services/contacts-service';
 
 const FIXED_NOW = new Date('2025-10-20T12:00:00Z');
 

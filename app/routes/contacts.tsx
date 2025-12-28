@@ -1,6 +1,6 @@
 import type { Route } from './+types/contacts';
 import type { AppPage } from './route';
-import { ProtectedRoute } from '../components/ProtectedRoute';
+import { ProtectedRoute } from '../components/protected-route';
 
 export function meta({}: Route.MetaArgs) {
   return [

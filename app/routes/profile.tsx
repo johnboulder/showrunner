@@ -1,7 +1,7 @@
 ﻿import type { MetaFunction } from 'react-router';
-import { ProtectedRoute } from '../components/ProtectedRoute';
-import { useAuth } from '../contexts/SupabaseAuthContext';
-import { useRole } from '../contexts/RoleContext';
+import { ProtectedRoute } from '../components/protected-route';
+import { useAuth } from '../contexts/supabase-auth-context';
+import { useRole } from '../contexts/role-context';
 import { Container, Row, Col, Card, Badge } from 'react-bootstrap';
 
 export const meta: MetaFunction = () => {

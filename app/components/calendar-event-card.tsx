@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Card, Badge, Button, Modal, Row, Col, Form } from 'react-bootstrap';
-import type { ShowEvent } from '../services/calendarService';
+import type { ShowEvent } from '../services/calendar-service';
 
 interface CalendarEventCardProps {
   event: ShowEvent;

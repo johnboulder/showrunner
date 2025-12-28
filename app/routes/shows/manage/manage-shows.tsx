@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Container, Row, Col, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
-import { ProtectedRoute } from '../../../components/ProtectedRoute';
+import { ProtectedRoute } from '../../../components/protected-route';
 import { showsService, type Show, type ShowInstance, type ShowInstancePerformer } from '~/services/shows-service';
-import { performerService } from '~/services/performerService';
+import { performerService } from '~/services/performer-service';
 import { ShowInstanceCard } from './components/show-instance-card';
 
 export const meta = () => {

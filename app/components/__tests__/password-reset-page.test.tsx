@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PasswordResetPage } from '../PasswordResetPage';
+import { PasswordResetPage } from '../password-reset-page';
 
 // Extend Jest timeout for slower async UI
 jest.setTimeout(15000);
@@ -25,7 +25,7 @@ jest.mock('react-router', () => ({
   useSearchParams: jest.fn(),
 }));
 
-import { useAuth } from '../../contexts/SupabaseAuthContext';
+import { useAuth } from '../../contexts/supabase-auth-context';
 import { supabase } from '../../config/supabase';
 import { useSearchParams } from 'react-router';
 
