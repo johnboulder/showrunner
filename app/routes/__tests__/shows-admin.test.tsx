@@ -6,7 +6,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 // Mock services
-jest.mock('../../services/showsService', () => ({
+jest.mock('../../services/shows-service', () => ({
   showsService: {
     getShows: jest.fn(),
     createShow: jest.fn(),
@@ -80,7 +80,7 @@ describe('Shows and Admin Routes', () => {
 
     describe('Component Rendering', () => {
       it('should render loading state initially', () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockImplementation(() => new Promise(() => {})); // Never resolves
 
         render(

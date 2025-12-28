@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner } from 'react-bootstrap';
 import { ProtectedRoute } from '../../components/ProtectedRoute';
-import { showsService, type Show } from '../../services/showsService';
+import { showsService, type Show } from '~/services/shows-service';
 
 export const meta = () => {
   return [{ title: 'Shows - Showrunner' }, { name: 'description', content: 'Manage your shows' }];

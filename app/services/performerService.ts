@@ -336,7 +336,7 @@ class PerformerService {
       }
 
       // Transform data
-      const performers: PerformerProfile[] = (data || []).map(item => ({
+      const performers: PerformerProfile[] = (data || []).map((item: any) => ({
         id: item.id,
         userId: item.user_id,
         stageName: item.stage_name,
@@ -393,7 +393,98 @@ class PerformerService {
       return { error: err };
     }
   }
+
+  // Find performer by stage name (case-insensitive)
+  async findPerformerByName(name: string): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      const { data, error } = await this.supabaseClient
+        .from('performer_profiles')
+        .select('*')
+        .ilike('stage_name', name)
+        .limit(1)
+        .single();
+
+      if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
+        return { data: null, error };
+      }
+
+      if (!data) {
+        return { data: null, error: null };
+      }
+
+      // Transform to interface format
+      const profile: PerformerProfile = {
+        id: data.id,
+        userId: data.user_id,
+        stageName: data.stage_name,
+        bio: data.bio,
+        specialties: data.specialties || [],
+        experienceLevel: data.experience_level,
+        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
+        currency: data.currency,
+        availabilityStatus: data.availability_status,
+        profileImageUrl: data.profile_image_url,
+        contactPhone: data.contact_phone,
+        contactEmail: data.contact_email,
+        location: {
+          city: data.location_city,
+          state: data.location_state,
+          country: data.location_country,
+        },
+        socialLinks: data.social_links || {},
+        createdAt: new Date(data.created_at),
+        updatedAt: new Date(data.updated_at),
+      };
+
+      return { data: profile, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  // Find or create a performer by name (for quick assignment)
+  async findOrCreatePerformerByName(name: string, userId?: string): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      // First try to find existing performer
+      const { data: existing, error: searchError } = await this.findPerformerByName(name);
+
+      if (searchError) {
+        return { data: null, error: searchError };
+      }
+
+      if (existing) {
+        return { data: existing, error: null };
+      }
+
+      // If not found, create a new basic performer profile
+      // Get the current authenticated user's ID if not provided
+      let performerUserId;
+      if (userId) {
+        performerUserId = userId;
+      }
+      if (!userId) {
+        const { data: { user } } = await this.supabaseClient.auth.getUser();
+        if (!user) {
+          return { data: null, error: { message: 'User not authenticated' } };
+        }
+        performerUserId = user.id;
+      }
+
+      const newProfile: CreatePerformerProfile = {
+        stageName: name,
+        bio: `Performer profile auto-created for ${name}`,
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+      };
+
+      return await this.createPerformerProfile(performerUserId, newProfile);
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
 }
 
 export { PerformerService };
 export const performerService = new PerformerService();
+

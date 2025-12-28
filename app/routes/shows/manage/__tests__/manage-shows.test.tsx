@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useParams, useNavigate } from 'react-router';
 import ManageShow from '../manage-shows';
-import { showsService } from '../../../../services/showsService';
+import { showsService } from '~/services/shows-service';
 
 // Mock the router hooks
 jest.mock('react-router', () => ({
@@ -11,7 +11,7 @@ jest.mock('react-router', () => ({
 }));
 
 // Mock the shows service
-jest.mock('../../../../services/showsService');
+jest.mock('~/services/shows-service');
 
 // Create stable mocks and mock config via getters
 const mockSupabase = { auth: {}, from: jest.fn() };

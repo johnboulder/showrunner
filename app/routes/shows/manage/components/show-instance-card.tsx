@@ -1,8 +1,8 @@
 import React, {useState} from 'react';
 import {Button, Card} from 'react-bootstrap';
 import { FaTrash } from 'react-icons/fa';
-import type { ShowInstance } from '../../../../services/showsService';
-import { showsService } from '../../../../services/showsService';
+import type { ShowInstance } from '~/services/shows-service';
+import { showsService } from '~/services/shows-service';
 import {EditableList} from "~/routes/shows/manage/components/editable-list";
 import { useAuth } from '~/contexts/SupabaseAuthContext';
 import { useRole } from '~/contexts/RoleContext';

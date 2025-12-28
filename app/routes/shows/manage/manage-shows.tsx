@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Container, Row, Col, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
 import { ProtectedRoute } from '../../../components/ProtectedRoute';
-import { showsService, type Show, type ShowInstance } from '../../../services/showsService';
+import { showsService, type Show, type ShowInstance, type ShowInstancePerformer } from '~/services/shows-service';
+import { performerService } from '~/services/performerService';
 import { ShowInstanceCard } from './components/show-instance-card';
 
 export const meta = () => {
@@ -23,10 +24,11 @@ function ManageShow() {
   const [newInstanceTime, setNewInstanceTime] = useState('');
   const [newInstanceNotes, setNewInstanceNotes] = useState('');
 
-  // Track list items and dirty state for each instance
-  const [instanceListItems, setInstanceListItems] = useState<Record<string, string[]>>({});
+  // Track performers and dirty state for each instance
+  const [instancePerformers, setInstancePerformers] = useState<Record<string, ShowInstancePerformer[]>>({});
   const [dirtyInstances, setDirtyInstances] = useState<Set<string>>(new Set());
   const [savingInstances, setSavingInstances] = useState<Set<string>>(new Set());
+  const [loadingPerformers, setLoadingPerformers] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (showId) {
@@ -60,13 +62,37 @@ function ManageShow() {
       if (instancesResult.error) {
         setError(instancesResult.error.message);
       } else {
-        setInstances(instancesResult.data || []);
+        const loadedInstances = instancesResult.data || [];
+        setInstances(loadedInstances);
+
+        // Load performers for each instance
+        await loadPerformersForInstances(loadedInstances);
       }
     } catch (err) {
       setError('Failed to load show data');
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const loadPerformersForInstances = async (instances: ShowInstance[]) => {
+    const performersData: Record<string, ShowInstancePerformer[]> = {};
+
+    for (const instance of instances) {
+      setLoadingPerformers(prev => ({ ...prev, [instance.id]: true }));
+
+      const { data, error } = await showsService.getShowInstancePerformers(instance.id);
+
+      if (!error && data) {
+        performersData[instance.id] = data;
+      } else {
+        performersData[instance.id] = [];
+      }
+
+      setLoadingPerformers(prev => ({ ...prev, [instance.id]: false }));
+    }
+
+    setInstancePerformers(performersData);
   };
 
   const handleCreateInstance = async (e: React.FormEvent) => {
@@ -107,10 +133,32 @@ function ManageShow() {
   const handleInstanceDelete = (instanceId: string) => {
     // Remove the deleted instance from the state
     setInstances(instances.filter(instance => instance.id !== instanceId));
+    // Clean up performers state
+    setInstancePerformers(prev => {
+      const newState = { ...prev };
+      delete newState[instanceId];
+      return newState;
+    });
   };
 
   const handleInstanceListChange = (instanceId: string, items: string[]) => {
-    setInstanceListItems(prev => ({ ...prev, [instanceId]: items }));
+    // Convert string items (performer names) back to performers
+    // For now, just store the names - actual performer linking will happen on save
+    const performers = items.map(name => ({
+      id: '', // Temporary ID, will be replaced on save
+      show_instance_id: instanceId,
+      performer_id: '00000000-0000-0000-0000-000000000000', // Placeholder UUID
+      performance_role: undefined,
+      booking_status: 'pending' as const,
+      payment_currency: 'USD',
+      payment_status: 'unpaid' as const,
+      notes: name, // Store name in notes temporarily
+      invited_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }));
+
+    setInstancePerformers(prev => ({ ...prev, [instanceId]: performers }));
   };
 
   const handleInstanceDirtyChange = (instanceId: string, isDirty: boolean) => {
@@ -129,9 +177,93 @@ function ManageShow() {
     setSavingInstances(prev => new Set(prev).add(instanceId));
 
     try {
-      // TODO: Implement actual save logic to update the show instance with list items
-      // For now, just simulate a save
-      await new Promise(resolve => setTimeout(resolve, 500));
+      const performers = instancePerformers[instanceId] || [];
+      console.log('Saving performers:', performers);
+
+      // Get current performers from database
+      const { data: existingPerformers, error: fetchError } = await showsService.getShowInstancePerformers(instanceId);
+
+      if (fetchError) {
+        throw new Error(`Failed to fetch existing performers: ${fetchError.message}`);
+      }
+
+      console.log('Existing performers from DB:', existingPerformers);
+
+      // For now, we're treating the list as performer names stored in notes
+      // In a full implementation, you would:
+      // 1. Look up performer profiles by name
+      // 2. Create performer profiles if they don't exist
+      // 3. Link them to the show instance
+
+      // Simple approach: Store names in the notes field for now
+      // Delete all existing performers and re-add from the list
+      const existingIds = (existingPerformers || []).map(p => p.id);
+
+      // Delete existing performers
+      for (const performerId of existingIds) {
+        const { error: deleteError } = await showsService.removePerformerFromShowInstance(performerId);
+        if (deleteError) {
+          console.error('Failed to remove performer:', deleteError);
+        }
+      }
+
+      // Add new performers (stored with names in notes field for now)
+      // Search for existing performers or create new ones
+      for (const performer of performers) {
+        if (performer.notes && performer.notes.trim()) {
+          const performerName = performer.notes.trim();
+          console.log('Processing performer:', performerName);
+
+          // Find or create performer profile by name
+          const { data: performerProfile, error: performerError } = await performerService.findOrCreatePerformerByName(performerName);
+
+          if (performerError) {
+            console.error('Failed to find/create performer profile:', performerError);
+            setError(`Failed to create performer profile for ${performerName}`);
+            continue;
+          }
+
+          if (!performerProfile) {
+            console.error('No performer profile returned');
+            continue;
+          }
+
+          console.log('Found/created performer profile:', performerProfile);
+
+          // Create a properly typed object with only valid fields
+          const performerData = {
+            show_instance_id: instanceId,
+            performer_id: performerProfile.id, // Use the actual performer ID
+            booking_status: 'pending' as const,
+            payment_currency: 'USD',
+            payment_status: 'unpaid' as const,
+            notes: performerName, // Store the name in notes for reference
+          };
+
+          console.log('Sending performer data:', JSON.stringify(performerData, null, 2));
+
+          const { data: addedPerformer, error: addError } = await showsService.addPerformerToShowInstance(performerData);
+
+          if (addError) {
+            console.error('Failed to add performer:', addError);
+            console.error('Error details:', JSON.stringify(addError, null, 2));
+          } else {
+            console.log('Successfully added performer:', addedPerformer);
+          }
+        }
+      }
+
+      // Reload performers to get updated data
+      const { data: updatedPerformers, error: reloadError } = await showsService.getShowInstancePerformers(instanceId);
+      console.log('Reloaded performers from DB:', updatedPerformers);
+
+      if (reloadError) {
+        console.error('Failed to reload performers:', reloadError);
+      }
+
+      if (updatedPerformers) {
+        setInstancePerformers(prev => ({ ...prev, [instanceId]: updatedPerformers }));
+      }
 
       // Clear dirty state after successful save
       setDirtyInstances(prev => {
@@ -140,7 +272,9 @@ function ManageShow() {
         return newSet;
       });
     } catch (err) {
-      setError('Failed to save show instance');
+      const errorMessage = err instanceof Error ? err.message : 'Failed to save show instance';
+      setError(errorMessage);
+      console.error('Error saving performers:', err);
     } finally {
       setSavingInstances(prev => {
         const newSet = new Set(prev);
@@ -214,20 +348,27 @@ function ManageShow() {
           </div>
         ) : (
           <Row>
-            {instances.map((instance) => (
-              <Col key={instance.id} md={6} lg={4} className="mb-4">
-                <ShowInstanceCard
-                  instance={instance}
-                  listItems={instanceListItems[instance.id] || []}
-                  onListItemsChange={(items) => handleInstanceListChange(instance.id, items)}
-                  isDirty={dirtyInstances.has(instance.id)}
-                  onDirtyChange={(isDirty) => handleInstanceDirtyChange(instance.id, isDirty)}
-                  isSaving={savingInstances.has(instance.id)}
-                  onSave={() => handleInstanceSave(instance.id)}
-                  onDelete={handleInstanceDelete}
-                />
-              </Col>
-            ))}
+            {instances.map((instance) => {
+              const performers = instancePerformers[instance.id] || [];
+              const performerNames = performers.map(p =>
+                p.notes || p.performer_profile?.stage_name || 'Unnamed Performer'
+              );
+
+              return (
+                <Col key={instance.id} md={6} lg={4} className="mb-4">
+                  <ShowInstanceCard
+                    instance={instance}
+                    listItems={performerNames}
+                    onListItemsChange={(items) => handleInstanceListChange(instance.id, items)}
+                    isDirty={dirtyInstances.has(instance.id)}
+                    onDirtyChange={(isDirty) => handleInstanceDirtyChange(instance.id, isDirty)}
+                    isSaving={savingInstances.has(instance.id)}
+                    onSave={() => handleInstanceSave(instance.id)}
+                    onDelete={handleInstanceDelete}
+                  />
+                </Col>
+              );
+            })}
           </Row>
         )}
 
