@@ -6,12 +6,12 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 // Mock ProtectedRoute to avoid auth complexities
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
 }));
 
 // Mock RoleContext to avoid provider requirement inside Schedule
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => ({ hasPermission: () => true }),
   PERMISSIONS: {
     SHOW_CREATE: { resource: 'show', action: 'create', scope: 'own' },
@@ -20,7 +20,7 @@ jest.mock('../../contexts/RoleContext', () => ({
 }));
 
 // Mock calendarService to avoid async/data dependencies in Schedule
-jest.mock('../../services/calendarService', () => ({
+jest.mock('../../services/calendar-service', () => ({
   calendarService: {
     getEvents: jest.fn().mockResolvedValue({ data: [], error: null }),
     getVenues: jest.fn().mockResolvedValue({ data: [], error: null }),

@@ -16,7 +16,7 @@ jest.mock('../../services/shows-service', () => ({
 }));
 
 // Mock role context
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => ({
     assignRole: jest.fn(),
     isAdmin: true,
@@ -43,7 +43,7 @@ jest.mock('../../config/supabase', () => ({
 }));
 
 // Mock ProtectedRoute
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
@@ -93,7 +93,7 @@ describe('Shows and Admin Routes', () => {
       });
 
       it('should have proper page structure', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockResolvedValue({
           data: [],
           error: null
@@ -112,7 +112,7 @@ describe('Shows and Admin Routes', () => {
       });
 
       it('should display shows when loaded', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         const mockShows = [
           { id: '1', title: 'Test Show 1', description: 'Description 1', created_at: '2023-01-01' },
           { id: '2', title: 'Test Show 2', description: 'Description 2', created_at: '2023-01-02' },
@@ -137,7 +137,7 @@ describe('Shows and Admin Routes', () => {
 
     describe('Error Handling', () => {
       it('should display error when shows fail to load', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockResolvedValue({
           data: null,
           error: { message: 'Failed to fetch shows' }
@@ -155,7 +155,7 @@ describe('Shows and Admin Routes', () => {
       });
 
       it('should handle service exceptions', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockRejectedValue(new Error('Network error'));
 
         render(
@@ -172,7 +172,7 @@ describe('Shows and Admin Routes', () => {
 
     describe('Show Creation', () => {
       it('should open create modal when button clicked', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockResolvedValue({ data: [], error: null });
 
         render(
@@ -190,7 +190,7 @@ describe('Shows and Admin Routes', () => {
       });
 
       it('should create show with valid data', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockResolvedValue({ data: [], error: null });
         showsService.createShow.mockResolvedValue({
           data: { id: 'new-show-id', title: 'New Show' },
@@ -222,7 +222,7 @@ describe('Shows and Admin Routes', () => {
       });
 
       it('should handle show creation errors', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         showsService.getShows.mockResolvedValue({ data: [], error: null });
         showsService.createShow.mockResolvedValue({
           data: null,
@@ -253,7 +253,7 @@ describe('Shows and Admin Routes', () => {
 
     describe('Navigation', () => {
       it('should navigate to show management when show card clicked', async () => {
-        const { showsService } = require('../../services/showsService');
+        const { showsService } = require('../../services/shows-service');
         const mockShows = [
           { id: 'show-1', title: 'Test Show', description: 'Test', created_at: '2023-01-01' }
         ];

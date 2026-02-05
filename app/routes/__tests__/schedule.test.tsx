@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Mock CalendarEventCard to simplify assertions
-jest.mock('../../components/CalendarEventCard', () => ({
+jest.mock('../../components/calendar-event-card', () => ({
   CalendarEventCard: ({ event }: any) => (
     <div data-testid="event-card">
       <span>{event.title}</span>
@@ -12,13 +12,13 @@ jest.mock('../../components/CalendarEventCard', () => ({
 }));
 
 // Make ProtectedRoute a pass-through to focus on route behavior
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: any) => <>{children}</>,
 }));
 
 // RoleContext mock with adjustable permission for SHOW_CREATE
 let mockAllowCreate = true;
-jest.mock('../../contexts/RoleContext', () => {
+jest.mock('../../contexts/role-context', () => {
   const PERMISSIONS = {
     SHOW_CREATE: { resource: 'shows', action: 'create' },
     CALENDAR_VIEW_ALL: { resource: 'calendar', action: 'view' },
@@ -38,7 +38,7 @@ jest.mock('../../contexts/RoleContext', () => {
 const mockGetEvents = jest.fn();
 const mockGetVenues = jest.fn();
 const mockCreateEvent = jest.fn();
-jest.mock('../../services/calendarService', () => ({
+jest.mock('../../services/calendar-service', () => ({
   calendarService: {
     getEvents: (...args: any[]) => mockGetEvents(...args),
     getVenues: (...args: any[]) => mockGetVenues(...args),

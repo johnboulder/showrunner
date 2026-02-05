@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 
 // Mock ProtectedRoute to render the accessDeniedMessage prop directly
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ accessDeniedMessage, children }: any) => (
     <>
       <div data-testid="protected-message">{accessDeniedMessage}</div>
@@ -12,14 +12,14 @@ jest.mock('../../components/ProtectedRoute', () => ({
 }));
 
 // Mock PerformerProfileCard to avoid irrelevant rendering complexity
-jest.mock('../../components/PerformerProfileCard', () => ({
+jest.mock('../../components/performer-profile-card', () => ({
   PerformerProfileCard: ({ performer }: any) => (
     <div data-testid="card-stub">{performer?.stageName ?? 'stub'}</div>
   ),
 }));
 
 // Mock RoleContext to avoid permission checks in children
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => ({ hasPermission: () => true }),
   PERMISSIONS: {
     PERFORMER_PROFILES_VIEW: { resource: 'performers', action: 'view' },
@@ -27,7 +27,7 @@ jest.mock('../../contexts/RoleContext', () => ({
 }));
 
 // Mock performerService to avoid network
-jest.mock('../../services/performerService', () => ({
+jest.mock('../../services/performer-service', () => ({
   performerService: {
     searchPerformers: () => Promise.resolve({ data: { performers: [], pagination: { page: 1, limit: 12, totalCount: 0, totalPages: 1 }, filters: { appliedFilters: {}, availableSpecialties: [], priceRange: { min: 0, max: 1000, currency: 'USD' } } }, error: null }),
   },

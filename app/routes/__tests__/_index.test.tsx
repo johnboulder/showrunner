@@ -23,7 +23,7 @@ const mockAuth = {
 };
 
 // Mock the hooks
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => mockAuth
 }));
 

@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 // Mock the auth context with simple return values
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => ({
     signIn: jest.fn(),
     signUp: jest.fn(),

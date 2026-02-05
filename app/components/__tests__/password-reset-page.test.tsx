@@ -7,7 +7,7 @@ import { PasswordResetPage } from '../password-reset-page';
 jest.setTimeout(15000);
 
 // Mocks
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: jest.fn(),
 }));
 

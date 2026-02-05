@@ -39,11 +39,11 @@ const mockRole = {
 };
 
 // Mock the hooks
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => mockAuth
 }));
 
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => mockRole,
   PERMISSIONS: {
     PERFORMER_PROFILES_VIEW: { resource: 'performer-profiles', action: 'view' },

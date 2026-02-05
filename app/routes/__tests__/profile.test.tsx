@@ -5,10 +5,10 @@ import { useAuth } from '../../contexts/supabase-auth-context';
 import { useRole } from '../../contexts/role-context';
 
 // Mock the contexts and config
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: jest.fn()
 }));
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: jest.fn()
 }));
 
@@ -17,7 +17,7 @@ jest.mock('../../config/supabase', () => ({
   supabase: { auth: {}, from: jest.fn() },
   authHelpers: {}
 }));
-jest.mock('../../components/ProtectedRoute', () => {
+jest.mock('../../components/protected-route', () => {
   return {
     ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
   };

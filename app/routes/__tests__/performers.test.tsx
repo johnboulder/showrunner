@@ -3,19 +3,19 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Mock PerformerProfileCard to simplify rendering and assertions
-jest.mock('../../components/PerformerProfileCard', () => ({
+jest.mock('../../components/performer-profile-card', () => ({
   PerformerProfileCard: ({ performer }: any) => (
     <div data-testid="performer-card">{performer.stageName}</div>
   ),
 }));
 
 // Make ProtectedRoute pass-through by default for these tests
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: any) => <>{children}</>,
 }));
 
 // Mock RoleContext to satisfy useRole and exported PERMISSIONS
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => ({ hasPermission: () => true }),
   PERMISSIONS: {
     PERFORMER_PROFILES_VIEW: { resource: 'performers', action: 'view' },
@@ -25,7 +25,7 @@ jest.mock('../../contexts/RoleContext', () => ({
 
 // Mock performerService
 const mockSearchPerformers = jest.fn();
-jest.mock('../../services/performerService', () => {
+jest.mock('../../services/performer-service', () => {
   const original = jest.requireActual('../../services/performer-service');
   return {
     ...original,

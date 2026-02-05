@@ -142,21 +142,36 @@ function ManageShow() {
   };
 
   const handleInstanceListChange = (instanceId: string, items: string[]) => {
-    // Convert string items (performer names) back to performers
-    // For now, just store the names - actual performer linking will happen on save
-    const performers = items.map(name => ({
-      id: '', // Temporary ID, will be replaced on save
-      show_instance_id: instanceId,
-      performer_id: '00000000-0000-0000-0000-000000000000', // Placeholder UUID
-      performance_role: undefined,
-      booking_status: 'pending' as const,
-      payment_currency: 'USD',
-      payment_status: 'unpaid' as const,
-      notes: name, // Store name in notes temporarily
-      invited_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }));
+    // Get existing performers for this instance
+    const existingPerformers = instancePerformers[instanceId] || [];
+
+    // Map new items to performers, preserving existing data where possible
+    const performers = items.map(name => {
+      // Try to find an existing performer with this name
+      const existing = existingPerformers.find(p =>
+        (p.notes === name || p.performer_profile?.stage_name === name)
+      );
+
+      if (existing) {
+        // Keep the existing performer data (preserves ID and performer_id)
+        return existing;
+      }
+
+      // New performer - create temporary object
+      return {
+        id: '', // Temporary ID, will be replaced on save
+        show_instance_id: instanceId,
+        performer_id: '', // Will be set during save
+        performance_role: undefined,
+        booking_status: 'pending' as const,
+        payment_currency: 'USD',
+        payment_status: 'unpaid' as const,
+        notes: name, // Store name in notes temporarily
+        invited_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+    });
 
     setInstancePerformers(prev => ({ ...prev, [instanceId]: performers }));
   };
@@ -189,30 +204,23 @@ function ManageShow() {
 
       console.log('Existing performers from DB:', existingPerformers);
 
-      // For now, we're treating the list as performer names stored in notes
-      // In a full implementation, you would:
-      // 1. Look up performer profiles by name
-      // 2. Create performer profiles if they don't exist
-      // 3. Link them to the show instance
+      // Create sets of performer IDs for comparison
+      const existingPerformerIds = new Set((existingPerformers || []).map(p => p.performer_id));
+      const currentPerformerIds = new Set<string>();
 
-      // Simple approach: Store names in the notes field for now
-      // Delete all existing performers and re-add from the list
-      const existingIds = (existingPerformers || []).map(p => p.id);
-
-      // Delete existing performers
-      for (const performerId of existingIds) {
-        const { error: deleteError } = await showsService.removePerformerFromShowInstance(performerId);
-        if (deleteError) {
-          console.error('Failed to remove performer:', deleteError);
-        }
-      }
-
-      // Add new performers (stored with names in notes field for now)
-      // Search for existing performers or create new ones
+      // Process each performer in the current list
       for (const performer of performers) {
         if (performer.notes && performer.notes.trim()) {
           const performerName = performer.notes.trim();
-          console.log('Processing performer:', performerName);
+
+          // If this performer already has a valid performer_id, it exists in the DB
+          if (performer.performer_id && performer.id) {
+            console.log('Keeping existing performer:', performerName, performer.performer_id);
+            currentPerformerIds.add(performer.performer_id);
+            continue; // Skip - already exists
+          }
+
+          console.log('Processing new performer:', performerName);
 
           // Find or create performer profile by name
           const { data: performerProfile, error: performerError } = await performerService.findOrCreatePerformerByName(performerName);
@@ -229,6 +237,13 @@ function ManageShow() {
           }
 
           console.log('Found/created performer profile:', performerProfile);
+
+          // Check if this performer is already linked to this show instance
+          if (existingPerformerIds.has(performerProfile.id)) {
+            console.log('Performer already linked to show instance:', performerName);
+            currentPerformerIds.add(performerProfile.id);
+            continue;
+          }
 
           // Create a properly typed object with only valid fields
           const performerData = {
@@ -249,6 +264,18 @@ function ManageShow() {
             console.error('Error details:', JSON.stringify(addError, null, 2));
           } else {
             console.log('Successfully added performer:', addedPerformer);
+            currentPerformerIds.add(performerProfile.id);
+          }
+        }
+      }
+
+      // Delete performers that are no longer in the list
+      for (const existingPerformer of (existingPerformers || [])) {
+        if (!currentPerformerIds.has(existingPerformer.performer_id)) {
+          console.log('Removing performer no longer in list:', existingPerformer.notes);
+          const { error: deleteError } = await showsService.removePerformerFromShowInstance(existingPerformer.id);
+          if (deleteError) {
+            console.error('Failed to remove performer:', deleteError);
           }
         }
       }

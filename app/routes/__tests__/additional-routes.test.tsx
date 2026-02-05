@@ -11,7 +11,7 @@ const mockUseAuth = jest.fn(() => ({
   isAuthenticated: true,
 }));
 
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: mockUseAuth,
 }));
 
@@ -29,7 +29,7 @@ const mockUseRole = jest.fn(() => ({
   assignRole: jest.fn(),
 }));
 
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: mockUseRole,
   PERMISSIONS: {
     USER_MANAGEMENT: { resource: 'users', action: 'manage' },
@@ -46,7 +46,7 @@ jest.mock('../../contexts/RoleContext', () => ({
 }));
 
 // Mock PasswordResetPage component
-jest.mock('../../components/PasswordResetPage', () => ({
+jest.mock('../../components/password-reset-page', () => ({
   PasswordResetPage: () => <div data-testid="password-reset-page">Password Reset Page</div>,
 }));
 

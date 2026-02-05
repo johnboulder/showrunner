@@ -15,7 +15,7 @@ const mockRoleService = {
   assignRole: jest.fn()
 };
 
-jest.mock('../../services/roleService', () => ({
+jest.mock('../../services/role-service', () => ({
   get roleService() { return mockRoleService; },
   PERMISSIONS: {
     USER_MANAGEMENT: { resource: 'users', action: 'manage' },
@@ -43,7 +43,7 @@ const mockAuthContext = {
   isLoading: false
 };
 
-jest.mock('../SupabaseAuthContext', () => ({
+jest.mock('../supabase-auth-context', () => ({
   useAuth: () => mockAuthContext
 }));
 

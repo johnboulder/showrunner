@@ -17,7 +17,7 @@ const mockSignUp = jest.fn();
 const mockResetPassword = jest.fn();
 let mockIsAuthenticated = false;
 
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => ({
     signIn: mockSignIn,
     signUp: mockSignUp,

@@ -401,39 +401,42 @@ class PerformerService {
         .from('performer_profiles')
         .select('*')
         .ilike('stage_name', name)
-        .limit(1)
-        .single();
+        .limit(1);
 
-      if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
+      if (error) {
         return { data: null, error };
       }
 
-      if (!data) {
+      // If no results, return null (not an error)
+      if (!data || data.length === 0) {
         return { data: null, error: null };
       }
 
+      // Get the first result
+      const result = data[0];
+
       // Transform to interface format
       const profile: PerformerProfile = {
-        id: data.id,
-        userId: data.user_id,
-        stageName: data.stage_name,
-        bio: data.bio,
-        specialties: data.specialties || [],
-        experienceLevel: data.experience_level,
-        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
-        currency: data.currency,
-        availabilityStatus: data.availability_status,
-        profileImageUrl: data.profile_image_url,
-        contactPhone: data.contact_phone,
-        contactEmail: data.contact_email,
+        id: result.id,
+        userId: result.user_id,
+        stageName: result.stage_name,
+        bio: result.bio,
+        specialties: result.specialties || [],
+        experienceLevel: result.experience_level,
+        hourlyRate: result.hourly_rate ? parseFloat(result.hourly_rate) : undefined,
+        currency: result.currency,
+        availabilityStatus: result.availability_status,
+        profileImageUrl: result.profile_image_url,
+        contactPhone: result.contact_phone,
+        contactEmail: result.contact_email,
         location: {
-          city: data.location_city,
-          state: data.location_state,
-          country: data.location_country,
+          city: result.location_city,
+          state: result.location_state,
+          country: result.location_country,
         },
-        socialLinks: data.social_links || {},
-        createdAt: new Date(data.created_at),
-        updatedAt: new Date(data.updated_at),
+        socialLinks: result.social_links || {},
+        createdAt: new Date(result.created_at),
+        updatedAt: new Date(result.updated_at),
       };
 
       return { data: profile, error: null };
@@ -445,7 +448,7 @@ class PerformerService {
   // Find or create a performer by name (for quick assignment)
   async findOrCreatePerformerByName(name: string, userId?: string): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
-      // First try to find existing performer
+      // First try to find existing performer by name (exact match)
       const { data: existing, error: searchError } = await this.findPerformerByName(name);
 
       if (searchError) {
@@ -456,32 +459,71 @@ class PerformerService {
         return { data: existing, error: null };
       }
 
-      // If not found, create a new basic performer profile
-      // Get the current authenticated user's ID if not provided
-      let performerUserId;
-      if (userId) {
-        performerUserId = userId;
-      }
-      if (!userId) {
+      // If not found, create a new performer profile
+      // Generate a unique user_id for this performer based on their name
+      // This avoids conflicts with the UNIQUE constraint on user_id
+      let performerUserId = userId;
+
+      if (!performerUserId) {
+        // Try to get authenticated user first
         const { data: { user } } = await this.supabaseClient.auth.getUser();
-        if (!user) {
-          return { data: null, error: { message: 'User not authenticated' } };
+
+        if (user) {
+          // Check if this user already has a performer profile
+          const { data: existingProfile } = await this.getPerformerProfile(user.id);
+
+          if (!existingProfile) {
+            // User doesn't have a profile yet, use their ID
+            performerUserId = user.id;
+          } else {
+            // User already has a profile, generate a unique ID for this new performer
+            // Use a simple hash of the name to create a deterministic UUID
+            performerUserId = this.generatePerformerUserId(name);
+          }
+        } else {
+          // Not authenticated, generate a unique ID based on the name
+          performerUserId = this.generatePerformerUserId(name);
         }
-        performerUserId = user.id;
       }
 
+      // Create new profile
       const newProfile: CreatePerformerProfile = {
         stageName: name,
-        bio: `Performer profile auto-created for ${name}`,
+        bio: `Performer profile for ${name}`,
         specialties: [],
         experienceLevel: 'beginner',
         currency: 'USD',
       };
 
-      return await this.createPerformerProfile(performerUserId, newProfile);
+      const result = await this.createPerformerProfile(performerUserId!, newProfile);
+
+      // If we get a duplicate key error, try to find the performer again
+      if (result.error && result.error.code === '23505') {
+        const { data: retry } = await this.findPerformerByName(name);
+        if (retry) {
+          return { data: retry, error: null };
+        }
+      }
+
+      return result;
     } catch (err) {
       return { data: null, error: err };
     }
+  }
+
+  // Generate a deterministic UUID for a performer based on their name
+  private generatePerformerUserId(name: string): string {
+    // Simple hash function to generate a UUID-like string from the name
+    // This ensures the same name always generates the same ID
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = ((hash << 5) - hash) + name.charCodeAt(i);
+      hash = hash & hash; // Convert to 32bit integer
+    }
+
+    // Convert to positive number and pad to create UUID format
+    const positiveHash = Math.abs(hash);
+    return `performer-${positiveHash.toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
   }
 }
 

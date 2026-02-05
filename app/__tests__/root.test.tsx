@@ -6,16 +6,16 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 // Mock the context providers
-jest.mock('../contexts/SupabaseAuthContext', () => ({
+jest.mock('../contexts/supabase-auth-context', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="auth-provider">{children}</div>,
 }));
 
-jest.mock('../contexts/RoleContext', () => ({
+jest.mock('../contexts/role-context', () => ({
   RoleProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="role-provider">{children}</div>,
 }));
 
 // Mock NavBar component
-jest.mock('../components/NavBar', () => ({
+jest.mock('../components/nav-bar', () => ({
   NavBar: () => <nav data-testid="navbar">NavBar</nav>,
 }));
 

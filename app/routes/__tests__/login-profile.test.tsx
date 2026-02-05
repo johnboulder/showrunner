@@ -6,17 +6,17 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 // Mock ProtectedRoute 
-jest.mock('../../components/ProtectedRoute', () => ({
+jest.mock('../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
 }));
 
 // Mock SupabaseLoginPage (already tested in AuthComponents)
-jest.mock('../../components/SupabaseLoginPage', () => ({
+jest.mock('../../components/supabase-login-page', () => ({
   SupabaseLoginPage: () => <div data-testid="supabase-login-page">Login Page</div>
 }));
 
 // Mock auth contexts with simple values
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => ({
     user: {
       id: 'test-user-id',
@@ -27,7 +27,7 @@ jest.mock('../../contexts/SupabaseAuthContext', () => ({
   }),
 }));
 
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => ({
     role: 'producer',
     isAdmin: false,

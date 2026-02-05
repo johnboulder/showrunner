@@ -38,16 +38,16 @@ const mockRole = {
 };
 
 // Mock the hooks
-jest.mock('../../contexts/SupabaseAuthContext', () => ({
+jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => mockAuth
 }));
 
-jest.mock('../../contexts/RoleContext', () => ({
+jest.mock('../../contexts/role-context', () => ({
   useRole: () => mockRole
 }));
 
 // Mock the LoginPage component
-jest.mock('../LoginPage', () => {
+jest.mock('../login-page', () => {
   return function MockLoginPage() {
     return <div data-testid="login-page">Please sign in to continue</div>;
   };
