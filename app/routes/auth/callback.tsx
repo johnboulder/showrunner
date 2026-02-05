@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Container, Spinner } from 'react-bootstrap';
-import { supabase } from '../config/supabase';
+import { supabase } from '../../config/supabase';
 
 export default function AuthCallback() {
   const navigate = useNavigate();

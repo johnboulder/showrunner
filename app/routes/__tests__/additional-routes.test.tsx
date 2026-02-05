@@ -374,7 +374,7 @@ describe('Additional Route Components', () => {
     let AuthResetPasswordComponent: React.ComponentType;
 
     beforeEach(async () => {
-      const module = await import('../../routes/auth.reset-password');
+      const module = await import('../auth/reset-password');
       AuthResetPasswordComponent = module.default;
     });
 

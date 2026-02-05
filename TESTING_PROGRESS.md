@@ -52,7 +52,7 @@ expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
 ## Attempted but Blocked Work
 
 ### Route Component Testing
-- **Files Attempted**: `admin.users.test.tsx`, `shows.test.tsx`, `PasswordResetPage.test.tsx`
+- **Files Attempted**: `users.test.tsx`, `shows.test.tsx`, `PasswordResetPage.test.tsx`
 - **Issue**: Systematic "Element type is invalid" errors during component rendering
 - **Root Cause**: Complex dependency chains with Supabase client, React Router, and context providers
 - **Resolution Needed**: Different testing approach or Jest configuration changes for route-level components

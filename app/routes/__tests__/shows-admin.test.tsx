@@ -279,7 +279,7 @@ describe('Shows and Admin Routes', () => {
     let AdminComponent: React.ComponentType;
 
     beforeEach(async () => {
-      const module = await import('../../routes/admin.users');
+      const module = await import('../admin/users');
       AdminComponent = module.default;
     });
 

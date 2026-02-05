@@ -72,7 +72,7 @@ export const authHelpers = {
 
   resetPassword: async (email: string) => {
     const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/verify`
+      redirectTo: `${window.location.origin}/auth/verify`
     })
     return { data, error }
   },

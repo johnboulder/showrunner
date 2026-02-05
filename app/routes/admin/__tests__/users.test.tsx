@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
 // Mock ProtectedRoute to pass-through
-jest.mock('../../components/protected-route', () => ({
+jest.mock('../../../components/protected-route', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 // Mock RoleContext useRole and PERMISSIONS
 const mockAssignRole = jest.fn();
-jest.mock('../../contexts/role-context', () => ({
+jest.mock('../../../contexts/role-context', () => ({
   useRole: () => ({
     assignRole: (...args: any[]) => mockAssignRole(...args),
     isAdmin: true,
@@ -25,7 +25,7 @@ jest.mock('../../contexts/role-context', () => ({
 const mockGetUsersByRole = jest.fn();
 const mockGetUserRole = jest.fn();
 const mockGetRoleHistory = jest.fn();
-jest.mock('../../services/role-service', () => ({
+jest.mock('../../../services/role-service', () => ({
   roleService: {
     getUsersByRole: (...args: any[]) => mockGetUsersByRole(...args),
     getUserRole: (...args: any[]) => mockGetUserRole(...args),
@@ -41,12 +41,12 @@ const mockSupabase = {
     },
   },
 };
-jest.mock('../../config/supabase', () => ({
+jest.mock('../../../config/supabase', () => ({
   get supabase() { return mockSupabase; },
 }));
 
 // Import the module under test after mocks
-import AdminUserManagement from '../admin.users';
+import AdminUserManagement from '../users';
 
 // Helpers
 const TestWrapper: React.FC<{ children: React.ReactNode; initialEntries?: string[] }> = ({ children, initialEntries = ['/'] }) => (

@@ -13,7 +13,7 @@ const mockSupabase = {
 };
 
 // Mock supabase
-jest.mock('../../config/supabase', () => ({
+jest.mock('../../../config/supabase', () => ({
   get supabase() { return mockSupabase; },
 }));
 
@@ -56,7 +56,7 @@ describe('Auth Routes', () => {
 
     beforeEach(async () => {
       // Dynamically import the component
-      const module = await import('../../routes/auth.callback');
+      const module = await import('../callback');
       AuthCallbackComponent = module.default;
     });
 
@@ -122,7 +122,7 @@ describe('Auth Routes', () => {
       });
 
       it('should handle session error during recovery flow', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         supabase.auth.setSession.mockResolvedValue({
           data: null,
           error: { message: 'Invalid session' }
@@ -142,7 +142,7 @@ describe('Auth Routes', () => {
 
     describe('Recovery Flow', () => {
       it('should handle recovery callback with valid tokens', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         supabase.auth.setSession.mockResolvedValue({
           data: { session: { user: { id: '123' } } },
           error: null
@@ -161,7 +161,7 @@ describe('Auth Routes', () => {
       });
 
       it('should handle recovery with localStorage flag', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         mockLocalStorage.getItem.mockReturnValue('true');
         supabase.auth.setSession.mockResolvedValue({
           data: { session: { user: { id: '123' } } },
@@ -182,7 +182,7 @@ describe('Auth Routes', () => {
 
     describe('Regular Auth Flow', () => {
       it('should handle regular auth callback with valid tokens', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         supabase.auth.setSession.mockResolvedValue({
           data: { session: { user: { id: '123' } } },
           error: null
@@ -200,7 +200,7 @@ describe('Auth Routes', () => {
       });
 
       it('should handle session error during regular flow', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         supabase.auth.setSession.mockResolvedValue({
           data: null,
           error: { message: 'Session error' }
@@ -220,7 +220,7 @@ describe('Auth Routes', () => {
 
     describe('Exception Handling', () => {
       it('should handle unexpected errors gracefully', async () => {
-        const { supabase } = require('../../config/supabase');
+        const { supabase } = require('../../../config/supabase');
         supabase.auth.setSession.mockRejectedValue(new Error('Network error'));
 
         render(
@@ -241,7 +241,7 @@ describe('Auth Routes', () => {
 
     beforeEach(async () => {
       // Dynamically import the component
-      const module = await import('../../routes/auth.verify');
+      const module = await import('../verify');
       AuthVerifyComponent = module.default;
     });
 

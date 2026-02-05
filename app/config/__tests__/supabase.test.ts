@@ -173,7 +173,7 @@ describe('Supabase Configuration', () => {
 
         expect(mockSupabaseClient.auth.resetPasswordForEmail).toHaveBeenCalledWith(
           'test@example.com',
-          { redirectTo: 'http://localhost:3000/verify' }
+          { redirectTo: 'http://localhost:3000/auth/verify' }
         );
         expect(result).toEqual(mockResponse);
       });

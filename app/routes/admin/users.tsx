@@ -15,10 +15,10 @@ import {
   Nav,
   Tab
 } from 'react-bootstrap';
-import { ProtectedRoute } from '../components/protected-route';
-import { useRole, PERMISSIONS, type Role } from '../contexts/role-context';
-import { supabase } from '../config/supabase';
-import { roleService, type UserWithRole, type RoleAuditEntry } from '../services/role-service';
+import { ProtectedRoute } from '../../components/protected-route';
+import { useRole, PERMISSIONS, type Role } from '../../contexts/role-context';
+import { supabase } from '../../config/supabase';
+import { roleService, type UserWithRole, type RoleAuditEntry } from '../../services/role-service';
 
 interface User {
   id: string;

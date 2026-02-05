@@ -23,15 +23,23 @@ function log(message, color = colors.reset) {
 }
 
 function toKebabCase(str) {
-  return str
+  // Preserve leading underscores (React Router convention)
+  const leadingUnderscores = str.match(/^_+/)?.[0] || '';
+  const withoutLeadingUnderscores = str.replace(/^_+/, '');
+
+  const kebabCase = withoutLeadingUnderscores
     // Handle PascalCase/CamelCase
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
     .toLowerCase()
-    // Handle underscores
+    // Handle underscores (but not leading ones, already removed)
     .replace(/_/g, '-')
+    // Handle periods (convert to hyphens)
+    .replace(/\./g, '-')
     // Remove multiple consecutive dashes
     .replace(/-+/g, '-');
+
+  return leadingUnderscores + kebabCase;
 }
 
 function getFileNameWithoutExtension(filePath) {
@@ -198,12 +206,26 @@ function renameFile(oldFilePath) {
 
   const dir = path.dirname(absoluteOldPath);
   const oldBaseName = path.basename(absoluteOldPath);
-  const oldNameWithoutExt = getFileNameWithoutExtension(absoluteOldPath);
-  const extension = getExtension(absoluteOldPath);
+
+  // Special handling for test files - preserve .test. and .spec. patterns
+  let oldNameWithoutExt, extension, testSuffix = '';
+  const testPattern = /\.(test|spec)\.(ts|tsx|js|jsx)$/;
+  const testMatch = oldBaseName.match(testPattern);
+
+  if (testMatch) {
+    // This is a test file - preserve the .test. or .spec. part
+    const baseWithoutTest = oldBaseName.replace(testPattern, '');
+    oldNameWithoutExt = baseWithoutTest;
+    testSuffix = `.${testMatch[1]}`;
+    extension = `.${testMatch[2]}`;
+  } else {
+    oldNameWithoutExt = getFileNameWithoutExtension(absoluteOldPath);
+    extension = getExtension(absoluteOldPath);
+  }
 
   // Convert to kebab-case
   const newNameWithoutExt = toKebabCase(oldNameWithoutExt);
-  const newBaseName = newNameWithoutExt + extension;
+  const newBaseName = newNameWithoutExt + testSuffix + extension;
   const absoluteNewPath = path.join(dir, newBaseName);
 
   // Check if already in kebab-case

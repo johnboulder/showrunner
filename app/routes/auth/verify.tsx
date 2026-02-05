@@ -22,7 +22,7 @@ export default function AuthVerify() {
         
         // Redirect to callback with recovery parameter to continue the flow
         const callbackUrl = new URL('/auth/callback', window.location.origin);
-        
+
         // Pass through all the current URL parameters to the callback
         searchParams.forEach((value, key) => {
           callbackUrl.searchParams.set(key, value);
