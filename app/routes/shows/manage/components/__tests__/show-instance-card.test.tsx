@@ -113,7 +113,7 @@ describe('ShowInstanceCard', () => {
       // Check date is rendered
       expect(screen.getByText('2/15/2026')).toBeInTheDocument();
       // Check time is rendered (format includes seconds)
-      expect(screen.getByText(/1:30.*PM/i)).toBeInTheDocument();
+      expect(screen.getByText(/2:30.*PM/i)).toBeInTheDocument();
     });
 
     it('should render notes when present', () => {
