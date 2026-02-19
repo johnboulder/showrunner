@@ -1,5 +1,6 @@
 import React from 'react';
-import {render, screen, fireEvent, waitFor} from '@testing-library/react';
+import {render, screen, fireEvent, waitFor, act} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {useParams, useNavigate} from 'react-router';
 import ManageShow from '../manage-shows';
 import {showsService} from '~/services/shows-service';
@@ -20,6 +21,9 @@ jest.mock('~/services/performer-service', () => ({
     getPerformerProfile: jest.fn(),
   }
 }));
+
+// Get reference to the mocked performer service for use in tests
+const { performerService } = require('~/services/performer-service');
 
 // Create stable mocks and mock config via getters
 const mockSupabase = {auth: {}, from: jest.fn()};
@@ -75,6 +79,9 @@ describe('ManageShow Route', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+
+    // Clear callback registry
+    Object.keys(mockCallbacks).forEach(key => delete mockCallbacks[key]);
 
     mockUseParams.mockReturnValue({showId: 'test-show-id'});
     mockUseNavigate.mockReturnValue(mockNavigate);
@@ -192,7 +199,7 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        expect(screen.getByText('+ Create New Instance')).toBeInTheDocument();
+        expect(screen.getByTestId('create-instance-button')).toBeInTheDocument();
       });
     });
   });
@@ -246,7 +253,7 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
         expect(screen.getByText('Create New Show Instance')).toBeInTheDocument();
       });
@@ -256,7 +263,7 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
@@ -266,8 +273,8 @@ describe('ManageShow Route', () => {
       expect(screen.getByText('Notes (Optional)')).toBeInTheDocument();
 
       // Check for the actual input elements
-      expect(document.querySelector('input[type="date"]')).toBeInTheDocument();
-      expect(document.querySelector('input[type="time"]')).toBeInTheDocument();
+      expect(document.querySelector('[data-testid="date-input"]')).toBeInTheDocument();
+      expect(document.querySelector('[data-testid="time-input"]')).toBeInTheDocument();
       expect(screen.getByPlaceholderText('Enter any notes for this show instance')).toBeInTheDocument();
     });
 
@@ -275,7 +282,7 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
@@ -291,11 +298,11 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       expect(submitButton).toBeDisabled();
     });
 
@@ -303,17 +310,17 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2023-12-31'}});
       fireEvent.change(timeInput, {target: {value: '20:00'}});
 
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       expect(submitButton).not.toBeDisabled();
     });
   });
@@ -323,13 +330,13 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
       // Find form elements in the modal
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
       const notesInput = screen.getByPlaceholderText('Enter any notes for this show instance');
 
       // Fill in the form
@@ -338,7 +345,7 @@ describe('ManageShow Route', () => {
       fireEvent.change(notesInput, {target: {value: 'New Year show'}});
 
       // Submit form
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       fireEvent.click(submitButton);
 
       // Verify service was called (date may be adjusted for timezone)
@@ -375,17 +382,17 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2023-12-31'}});
       fireEvent.change(timeInput, {target: {value: '20:00'}});
 
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       fireEvent.click(submitButton);
 
       expect(screen.getByText('Creating...')).toBeInTheDocument();
@@ -401,17 +408,17 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2023-12-31'}});
       fireEvent.change(timeInput, {target: {value: '20:00'}});
 
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       fireEvent.click(submitButton);
 
       await waitFor(() => {
@@ -423,19 +430,19 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
       const notesInput = screen.getByPlaceholderText('Enter any notes for this show instance') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2023-12-31'}});
       fireEvent.change(timeInput, {target: {value: '20:00'}});
       fireEvent.change(notesInput, {target: {value: 'Test notes'}});
 
-      const submitButton = screen.getByText('Create Instance');
+      const submitButton = screen.getByTestId('submit-instance-button');
       fireEvent.click(submitButton);
 
       await waitFor(() => {
@@ -444,12 +451,12 @@ describe('ManageShow Route', () => {
 
       // Re-open modal to check if form is cleared
       await waitFor(() => {
-        const createButton = screen.getByText('+ Create New Instance');
+        const createButton = screen.getByTestId('create-instance-button');
         fireEvent.click(createButton);
       });
 
-      const newDateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const newTimeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const newDateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const newTimeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
       const newNotesInput = screen.getByPlaceholderText('Enter any notes for this show instance') as HTMLInputElement;
 
       expect(newDateInput.value).toBe('');
@@ -951,16 +958,16 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2024-01-15'}});
       fireEvent.change(timeInput, {target: {value: '18:00'}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(mockShowsService.createShowInstance).toHaveBeenCalledWith({
@@ -975,18 +982,18 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
       const notesInput = screen.getByPlaceholderText('Enter any notes for this show instance');
 
       fireEvent.change(dateInput, {target: {value: '2024-01-15'}});
       fireEvent.change(timeInput, {target: {value: '18:00'}});
       fireEvent.change(notesInput, {target: {value: '   Only whitespace   '}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(mockShowsService.createShowInstance).toHaveBeenCalledWith({
@@ -1001,18 +1008,18 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
       const notesInput = screen.getByPlaceholderText('Enter any notes for this show instance');
 
       fireEvent.change(dateInput, {target: {value: '2024-01-15'}});
       fireEvent.change(timeInput, {target: {value: '18:00'}});
       fireEvent.change(notesInput, {target: {value: '   '}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(mockShowsService.createShowInstance).toHaveBeenCalledWith({
@@ -1045,16 +1052,16 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2024-02-14'}});
       fireEvent.change(timeInput, {target: {value: '00:00'}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(mockShowsService.createShowInstance).toHaveBeenCalledWith(
@@ -1071,16 +1078,16 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2024-02-14'}});
       fireEvent.change(timeInput, {target: {value: '23:59'}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(mockShowsService.createShowInstance).toHaveBeenCalledWith(
@@ -1104,16 +1111,16 @@ describe('ManageShow Route', () => {
       render(<ManageShow/>);
 
       await waitFor(() => {
-        fireEvent.click(screen.getByText('+ Create New Instance'));
+        fireEvent.click(screen.getByTestId('create-instance-button'));
       });
 
-      const dateInput = document.querySelector('input[type="date"]') as HTMLInputElement;
-      const timeInput = document.querySelector('input[type="time"]') as HTMLInputElement;
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
 
       fireEvent.change(dateInput, {target: {value: '2024-01-15'}});
       fireEvent.change(timeInput, {target: {value: '18:00'}});
 
-      fireEvent.click(screen.getByText('Create Instance'));
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
 
       await waitFor(() => {
         expect(screen.getByText('Creation failed')).toBeInTheDocument();
@@ -1125,6 +1132,44 @@ describe('ManageShow Route', () => {
       await waitFor(() => {
         expect(screen.queryByText('Creation failed')).not.toBeInTheDocument();
       });
-    })
-  })
+    });
+  });
+
+  describe('Meta Export', () => {
+    it('should export meta function with correct title and description', () => {
+      const ManageShowModule = require('../manage-shows');
+      const meta = ManageShowModule.meta;
+
+      expect(meta).toBeDefined();
+      const metaTags = meta();
+      expect(metaTags).toEqual([
+        { title: 'Manage Show - Showrunner' },
+        { name: 'description', content: 'Manage show instances' }
+      ]);
+    });
+  });
+
+  describe('Exception Handling', () => {
+    it('should handle unexpected exceptions during instance creation', async () => {
+      mockShowsService.createShowInstance.mockRejectedValue(new Error('Unexpected error'));
+
+      render(<ManageShow />);
+
+      await waitFor(() => {
+        fireEvent.click(screen.getByTestId('create-instance-button'));
+      });
+
+      const dateInput = document.querySelector('[data-testid="date-input"]') as HTMLInputElement;
+      const timeInput = document.querySelector('[data-testid="time-input"]') as HTMLInputElement;
+
+      fireEvent.change(dateInput, { target: { value: '2024-01-15' } });
+      fireEvent.change(timeInput, { target: { value: '18:00' } });
+
+      fireEvent.click(screen.getByTestId('submit-instance-button'));
+
+      await waitFor(() => {
+        expect(screen.getByText('Failed to create show instance')).toBeInTheDocument();
+      });
+    });
+  });
 });

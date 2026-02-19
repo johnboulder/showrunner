@@ -65,6 +65,7 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
       {items.length === 0 ? (
         <div
           onClick={handleAddItem}
+          data-testid="add-item-button"
           style={{
             padding: '12px',
             border: '2px dashed #dee2e6',
@@ -145,6 +146,7 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
                       padding: '4px 8px',
                       textDecoration: 'none'
                     }}
+                    data-testid={`delete-item-button-${index}`}
                   >
                     <FaTrash />
                   </Button>
@@ -154,6 +156,7 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
           </div>
           <div
             onClick={handleAddItem}
+            data-testid="add-item-button"
             style={{
               padding: '8px',
               border: '1px solid #dee2e6',

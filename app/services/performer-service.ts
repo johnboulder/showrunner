@@ -394,7 +394,7 @@ class PerformerService {
     }
   }
 
-  // Find performer by stage name (case-insensitive)
+  // TODO use short-circuit logic, too much returning "null" in this
   async findPerformerByName(name: string): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
       const { data, error } = await this.supabaseClient
@@ -407,7 +407,6 @@ class PerformerService {
         return { data: null, error };
       }
 
-      // If no results, return null (not an error)
       if (!data || data.length === 0) {
         return { data: null, error: null };
       }
@@ -445,10 +444,8 @@ class PerformerService {
     }
   }
 
-  // Find or create a performer by name (for quick assignment)
   async findOrCreatePerformerByName(name: string, userId?: string): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
-      // First try to find existing performer by name (exact match)
       const { data: existing, error: searchError } = await this.findPerformerByName(name);
 
       if (searchError) {
@@ -459,18 +456,10 @@ class PerformerService {
         return { data: existing, error: null };
       }
 
-      // If not found, create a new performer profile
-      // Generate a unique user_id for this performer based on their name
-      // This avoids conflicts with the UNIQUE constraint on user_id
       let performerUserId = userId;
 
       if (!performerUserId) {
-        // Try to get authenticated user first
-        const { data: { user } } = await this.supabaseClient.auth.getUser();
-
         if (user) {
-          // Check if this user already has a performer profile
-          const { data: existingProfile } = await this.getPerformerProfile(user.id);
 
           if (!existingProfile) {
             // User doesn't have a profile yet, use their ID

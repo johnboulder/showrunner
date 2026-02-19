@@ -88,6 +88,7 @@ export function ShowInstanceCard({
               disabled={isDeleting}
               className="text-danger p-0"
               title="Delete show instance"
+              data-testid="delete-instance-button"
             >
               <FaTrash />
             </Button>
@@ -116,6 +117,7 @@ export function ShowInstanceCard({
                 onClick={onSave}
                 disabled={isSaving}
                 className="w-100"
+                data-testid="save-changes-button"
               >
                 {isSaving ? 'Saving...' : 'Save Changes'}
               </Button>

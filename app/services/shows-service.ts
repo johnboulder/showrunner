@@ -192,6 +192,7 @@ export const showsService = {
     return { data, error };
   },
 
+  // TODO CreateShowInstancePerformerData shouldn't exist, we should be using ShowInstancePerformer
   async addPerformerToShowInstance(performerData: CreateShowInstancePerformerData): Promise<{ data: ShowInstancePerformer | null; error: any }> {
     const { data, error } = await supabase
       .from('show_instance_performers')

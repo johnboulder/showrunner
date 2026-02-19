@@ -340,7 +340,7 @@ function ManageShow() {
       <Container className="mt-4">
         {/* Breadcrumb Navigation */}
         <Breadcrumb>
-          <Breadcrumb.Item onClick={() => navigate('/shows')} style={{ cursor: 'pointer' }}>
+          <Breadcrumb.Item onClick={() => navigate('/shows')} style={{ cursor: 'pointer' }} data-testid="breadcrumb-shows">
             Shows
           </Breadcrumb.Item>
           <Breadcrumb.Item active>{show.title}</Breadcrumb.Item>
@@ -355,13 +355,14 @@ function ManageShow() {
             variant="primary" 
             onClick={() => setShowCreateModal(true)}
             size="lg"
+            data-testid="create-instance-button"
           >
             + Create New Instance
           </Button>
         </div>
 
         {error && (
-          <Alert variant="danger" onClose={() => setError(null)} dismissible>
+          <Alert variant="danger" onClose={() => setError(null)} dismissible data-testid="error-alert">
             {error}
           </Alert>
         )}
@@ -413,6 +414,7 @@ function ManageShow() {
                   value={newInstanceDate}
                   onChange={(e) => setNewInstanceDate(e.target.value)}
                   required
+                  data-testid="date-input"
                 />
               </Form.Group>
               <Form.Group className="mb-3">
@@ -422,6 +424,7 @@ function ManageShow() {
                   value={newInstanceTime}
                   onChange={(e) => setNewInstanceTime(e.target.value)}
                   required
+                  data-testid="time-input"
                 />
               </Form.Group>
               <Form.Group className="mb-3">
@@ -432,6 +435,7 @@ function ManageShow() {
                   placeholder="Enter any notes for this show instance"
                   value={newInstanceNotes}
                   onChange={(e) => setNewInstanceNotes(e.target.value)}
+                  data-testid="notes-input"
                 />
               </Form.Group>
             </Modal.Body>
@@ -440,6 +444,7 @@ function ManageShow() {
                 variant="secondary" 
                 onClick={() => setShowCreateModal(false)}
                 disabled={isCreating}
+                data-testid="cancel-button"
               >
                 Cancel
               </Button>
@@ -447,6 +452,7 @@ function ManageShow() {
                 variant="primary" 
                 type="submit"
                 disabled={isCreating || !newInstanceDate || !newInstanceTime}
+                data-testid="submit-instance-button"
               >
                 {isCreating ? 'Creating...' : 'Create Instance'}
               </Button>

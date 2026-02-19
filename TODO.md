@@ -1,0 +1,5 @@
+- Move all of our services to a bff 
+- Our code currently has the problem that it is constantly checking authN and authZ in the browser itself
+  - We need this in a bff so there's some separation of concerns, and so we can just check in a single place that we're authd before letting the user continue to perform some action
+- Create a graphql backend
+  - GraphQL API is going to give us built-in schema validation so we can continuously validate the responses coming from the server
