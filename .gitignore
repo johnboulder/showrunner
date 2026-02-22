@@ -14,6 +14,12 @@ tsconfig.tsbuildinfo
 .env.development.local
 .env.test.local
 .env.production.local
+.env.e2e
 
 # Spec-kit agent folder (may contain credentials)
 .claude/
+
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/

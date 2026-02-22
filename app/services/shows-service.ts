@@ -185,7 +185,18 @@ export const showsService = {
   async getShowInstancePerformers(showInstanceId: string): Promise<{ data: ShowInstancePerformer[] | null; error: any }> {
     const { data, error } = await supabase
       .from('show_instance_performers')
-      .select('*')
+      .select(`
+        *,
+        performer_profile:performer_profiles!performer_id (
+          id,
+          user_id,
+          stage_name,
+          bio,
+          specialties,
+          hourly_rate,
+          profile_image_url
+        )
+      `)
       .eq('show_instance_id', showInstanceId)
       .order('created_at', { ascending: true });
 

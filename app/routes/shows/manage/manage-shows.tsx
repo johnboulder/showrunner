@@ -149,7 +149,7 @@ function ManageShow() {
     const performers = items.map(name => {
       // Try to find an existing performer with this name
       const existing = existingPerformers.find(p =>
-        (p.notes === name || p.performer_profile?.stage_name === name)
+        p.performer_profile?.stage_name === name
       );
 
       if (existing) {
@@ -157,7 +157,8 @@ function ManageShow() {
         return existing;
       }
 
-      // New performer - create temporary object
+      // New performer - create temporary object with name stored temporarily
+      // The name will be used to find/create a performer profile on save
       return {
         id: '', // Temporary ID, will be replaced on save
         show_instance_id: instanceId,
@@ -166,11 +167,13 @@ function ManageShow() {
         booking_status: 'pending' as const,
         payment_currency: 'USD',
         payment_status: 'unpaid' as const,
-        notes: name, // Store name in notes temporarily
+        notes: undefined,
         invited_at: new Date().toISOString(),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      };
+        // Store the name temporarily in a custom field for save processing
+        _tempName: name,
+      } as any; // Use 'as any' because _tempName is not in the interface
     });
 
     setInstancePerformers(prev => ({ ...prev, [instanceId]: performers }));
@@ -195,6 +198,12 @@ function ManageShow() {
       const performers = instancePerformers[instanceId] || [];
       console.log('Saving performers:', performers);
 
+      // Filter out performers with empty names (unsaved/incomplete entries)
+      const validPerformers = performers.filter(p => {
+        const name = (p as any)._tempName || p.performer_profile?.stage_name;
+        return name && name.trim();
+      });
+
       // Get current performers from database
       const { data: existingPerformers, error: fetchError } = await showsService.getShowInstancePerformers(instanceId);
 
@@ -208,26 +217,29 @@ function ManageShow() {
       const existingPerformerIds = new Set((existingPerformers || []).map(p => p.performer_id));
       const currentPerformerIds = new Set<string>();
 
-      // Process each performer in the current list
-      for (const performer of performers) {
-        if (performer.notes && performer.notes.trim()) {
-          const performerName = performer.notes.trim();
+      // Process each valid performer in the current list
+      for (const performer of validPerformers) {
+        // Get performer name from temporary field or from existing profile
+        const performerName = (performer as any)._tempName || performer.performer_profile?.stage_name;
+        
+        if (performerName && performerName.trim()) {
+          const trimmedName = performerName.trim();
 
           // If this performer already has a valid performer_id, it exists in the DB
           if (performer.performer_id && performer.id) {
-            console.log('Keeping existing performer:', performerName, performer.performer_id);
+            console.log('Keeping existing performer:', trimmedName, performer.performer_id);
             currentPerformerIds.add(performer.performer_id);
             continue; // Skip - already exists
           }
 
-          console.log('Processing new performer:', performerName);
+          console.log('Processing new performer:', trimmedName);
 
           // Find or create performer profile by name
-          const { data: performerProfile, error: performerError } = await performerService.findOrCreatePerformerByName(performerName);
+          const { data: performerProfile, error: performerError } = await performerService.findOrCreatePerformerByName(trimmedName);
 
           if (performerError) {
             console.error('Failed to find/create performer profile:', performerError);
-            setError(`Failed to create performer profile for ${performerName}`);
+            setError(`Failed to create performer profile for ${trimmedName}`);
             continue;
           }
 
@@ -240,19 +252,19 @@ function ManageShow() {
 
           // Check if this performer is already linked to this show instance
           if (existingPerformerIds.has(performerProfile.id)) {
-            console.log('Performer already linked to show instance:', performerName);
+            console.log('Performer already linked to show instance:', trimmedName);
             currentPerformerIds.add(performerProfile.id);
             continue;
           }
 
           // Create a properly typed object with only valid fields
+          // Notes field is left empty - it's for booking notes, not performer name
           const performerData = {
             show_instance_id: instanceId,
-            performer_id: performerProfile.id, // Use the actual performer ID
+            performer_id: performerProfile.id,
             booking_status: 'pending' as const,
             payment_currency: 'USD',
             payment_status: 'unpaid' as const,
-            notes: performerName, // Store the name in notes for reference
           };
 
           console.log('Sending performer data:', JSON.stringify(performerData, null, 2));
@@ -286,6 +298,7 @@ function ManageShow() {
 
       if (reloadError) {
         console.error('Failed to reload performers:', reloadError);
+        setError('Failed to reload performers after save');
       }
 
       if (updatedPerformers) {
@@ -378,9 +391,16 @@ function ManageShow() {
           <Row>
             {instances.map((instance) => {
               const performers = instancePerformers[instance.id] || [];
-              const performerNames = performers.map(p =>
-                p.notes || p.performer_profile?.stage_name || 'Unnamed Performer'
-              );
+              const performerNames = performers.map(p => {
+                // Get name from temporary field (for unsaved performers) or from profile
+                const tempName = (p as any)._tempName;
+                // Only use stage_name for existing performers, not 'Unnamed Performer' 
+                // This allows empty inputs for new performers being added
+                if (tempName !== undefined) {
+                  return tempName; // Could be empty string for new performers
+                }
+                return p.performer_profile?.stage_name || '';
+              });
 
               return (
                 <Col key={instance.id} md={6} lg={4} className="mb-4">
