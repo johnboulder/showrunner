@@ -1,0 +1,2 @@
+-- Seed data for local Supabase development.
+-- Add inserts here for local-only sample data.
