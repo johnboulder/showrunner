@@ -362,19 +362,8 @@ describe('EditableList', () => {
         />
       );
 
-      const item2 = screen.getByText('Item 2').closest('div');
-      if (!item2) throw new Error('Item container not found');
-
-      fireEvent.mouseEnter(item2);
-
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        expect(deleteButton).toBeInTheDocument();
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      // Delete is always visible - use testid directly for Item 2 (index 1)
+      fireEvent.click(screen.getByTestId('delete-item-button-1'));
 
       expect(mockOnChange).toHaveBeenCalledWith(['Item 1', 'Item 3']);
       expect(mockOnDirtyStateChange).toHaveBeenCalledWith(true);
@@ -395,15 +384,9 @@ describe('EditableList', () => {
       if (!item) throw new Error('Item container not found');
 
       item.addEventListener('click', onItemClick);
-      fireEvent.mouseEnter(item);
 
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      // Delete button is always visible - click it directly
+      fireEvent.click(screen.getByTestId('delete-item-button-0'));
 
       // Item click should not be triggered due to stopPropagation
       expect(onItemClick).not.toHaveBeenCalled();
@@ -430,19 +413,8 @@ describe('EditableList', () => {
         expect(screen.queryByDisplayValue('Item 1')).not.toBeInTheDocument();
       });
 
-      // Now hover and delete
-      const item1 = screen.getByText('Item 1').closest('div');
-      if (!item1) throw new Error('Item container not found');
-
-      fireEvent.mouseEnter(item1);
-
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      // Delete is always visible - use testid directly
+      fireEvent.click(screen.getByTestId('delete-item-button-0'));
 
       expect(mockOnChange).toHaveBeenCalledWith(['Item 2']);
     });
@@ -548,18 +520,7 @@ describe('EditableList', () => {
         />
       );
 
-      const firstItem = screen.getByText('First').closest('div');
-      if (!firstItem) throw new Error('Item container not found');
-
-      fireEvent.mouseEnter(firstItem);
-
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      fireEvent.click(screen.getByTestId('delete-item-button-0'));
 
       expect(mockOnChange).toHaveBeenCalledWith(['Second', 'Third']);
     });
@@ -573,18 +534,7 @@ describe('EditableList', () => {
         />
       );
 
-      const lastItem = screen.getByText('Third').closest('div');
-      if (!lastItem) throw new Error('Item container not found');
-
-      fireEvent.mouseEnter(lastItem);
-
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      fireEvent.click(screen.getByTestId('delete-item-button-2'));
 
       expect(mockOnChange).toHaveBeenCalledWith(['First', 'Second']);
     });
@@ -598,18 +548,8 @@ describe('EditableList', () => {
         />
       );
 
-      const item = screen.getByText('Only Item').closest('div');
-      if (!item) throw new Error('Item container not found');
-
-      fireEvent.mouseEnter(item);
-
-      await waitFor(() => {
-        const deleteButtons = screen.getAllByRole('button');
-        const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-        if (deleteButton) {
-          fireEvent.click(deleteButton);
-        }
-      });
+      // Delete is always visible - use testid directly
+      fireEvent.click(screen.getByTestId('delete-item-button-0'));
 
       expect(mockOnChange).toHaveBeenCalledWith([]);
     });
@@ -677,20 +617,8 @@ describe('EditableList', () => {
         expect(screen.getByText('Click to edit')).toBeInTheDocument();
       });
 
-      // Now we can hover and delete
-      const item = screen.getByText('Click to edit').parentElement;
-
-      if (item) {
-        fireEvent.mouseEnter(item);
-        await waitFor(() => {
-          const deleteButtons = screen.getAllByRole('button');
-          const deleteButton = deleteButtons.find(btn => btn.querySelector('svg'));
-          expect(deleteButton).toBeInTheDocument();
-          if (deleteButton) {
-            fireEvent.click(deleteButton);
-          }
-        });
-      }
+      // Delete is always visible - use testid directly
+      fireEvent.click(screen.getByTestId('delete-item-button-0'));
 
       expect(mockOnChange).toHaveBeenCalledWith([]);
     });

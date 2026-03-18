@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Form, Button } from 'react-bootstrap';
-import { FaTrash } from 'react-icons/fa';
+import { FaTrash, FaGripVertical, FaArrowUp, FaArrowDown } from 'react-icons/fa';
 
 interface EditableListProps {
   items: string[];
@@ -11,6 +11,8 @@ interface EditableListProps {
 export function EditableList({ items, onChange, onDirtyStateChange }: EditableListProps) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -60,6 +62,64 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
     }
   };
 
+  // Drag and drop handlers
+  const handleDragStart = (e: React.DragEvent, index: number) => {
+    setDraggedIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/html', e.currentTarget.innerHTML);
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDragOverIndex(index);
+  };
+
+  const handleDragLeave = () => {
+    setDragOverIndex(null);
+  };
+
+  const handleDrop = (e: React.DragEvent, dropIndex: number) => {
+    e.preventDefault();
+    
+    if (draggedIndex === null || draggedIndex === dropIndex) {
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
+
+    const newItems = [...items];
+    const [draggedItem] = newItems.splice(draggedIndex, 1);
+    newItems.splice(dropIndex, 0, draggedItem);
+
+    onChange(newItems);
+    onDirtyStateChange(true);
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  // Keyboard fallback: move up/down
+  const handleMoveUp = (index: number) => {
+    if (index === 0) return;
+    const newItems = [...items];
+    [newItems[index - 1], newItems[index]] = [newItems[index], newItems[index - 1]];
+    onChange(newItems);
+    onDirtyStateChange(true);
+  };
+
+  const handleMoveDown = (index: number) => {
+    if (index === items.length - 1) return;
+    const newItems = [...items];
+    [newItems[index], newItems[index + 1]] = [newItems[index + 1], newItems[index]];
+    onChange(newItems);
+    onDirtyStateChange(true);
+  };
+
   return (
     <div className="editable-list">
       {items.length === 0 ? (
@@ -94,6 +154,12 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
             {items.map((item, index) => (
               <div
                 key={index}
+                draggable={items.length > 1 && editingIndex !== index}
+                onDragStart={(e) => handleDragStart(e, index)}
+                onDragOver={(e) => handleDragOver(e, index)}
+                onDragLeave={handleDragLeave}
+                onDrop={(e) => handleDrop(e, index)}
+                onDragEnd={handleDragEnd}
                 onMouseEnter={() => setHoveredIndex(index)}
                 onMouseLeave={() => setHoveredIndex(null)}
                 style={{
@@ -103,11 +169,32 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
                   marginBottom: '8px',
                   padding: '8px',
                   borderRadius: '4px',
-                  cursor: editingIndex === index ? 'text' : 'pointer',
-                  backgroundColor: hoveredIndex === index ? '#f8f9fa' : 'transparent',
-                  transition: 'background-color 0.2s'
+                  cursor: editingIndex === index ? 'text' : 'grab',
+                  backgroundColor: 
+                    dragOverIndex === index && draggedIndex !== index
+                      ? '#e7f3ff'
+                      : hoveredIndex === index 
+                      ? '#f8f9fa' 
+                      : 'transparent',
+                  border: dragOverIndex === index && draggedIndex !== index ? '2px dashed #0d6efd' : '2px solid transparent',
+                  opacity: draggedIndex === index ? 0.5 : 1,
+                  transition: 'all 0.2s'
                 }}
               >
+                {items.length > 1 && editingIndex !== index && (
+                  <div
+                    style={{
+                      color: '#6c757d',
+                      cursor: 'grab',
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: '4px'
+                    }}
+                    title="Drag to reorder"
+                  >
+                    <FaGripVertical />
+                  </div>
+                )}
                 {editingIndex === index ? (
                   <Form.Control
                     ref={inputRef}
@@ -133,23 +220,66 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
                     {item || 'Click to edit'}
                   </div>
                 )}
-                {hoveredIndex === index && editingIndex !== index && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteItem(index);
-                    }}
-                    style={{
-                      color: '#dc3545',
-                      padding: '4px 8px',
-                      textDecoration: 'none'
-                    }}
-                    data-testid={`delete-item-button-${index}`}
-                  >
-                    <FaTrash />
-                  </Button>
+                {editingIndex !== index && (
+                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                    {/* Keyboard fallback: Move up/down buttons */}
+                    {items.length > 1 && (
+                      <>
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveUp(index);
+                          }}
+                          disabled={index === 0}
+                          style={{
+                            color: index === 0 ? '#dee2e6' : '#6c757d',
+                            padding: '4px 8px',
+                            textDecoration: 'none'
+                          }}
+                          title="Move up"
+                          data-testid={`move-up-button-${index}`}
+                        >
+                          <FaArrowUp />
+                        </Button>
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveDown(index);
+                          }}
+                          disabled={index === items.length - 1}
+                          style={{
+                            color: index === items.length - 1 ? '#dee2e6' : '#6c757d',
+                            padding: '4px 8px',
+                            textDecoration: 'none'
+                          }}
+                          title="Move down"
+                          data-testid={`move-down-button-${index}`}
+                        >
+                          <FaArrowDown />
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteItem(index);
+                      }}
+                      style={{
+                        color: '#dc3545',
+                        padding: '4px 8px',
+                        textDecoration: 'none'
+                      }}
+                      data-testid={`delete-item-button-${index}`}
+                    >
+                      <FaTrash />
+                    </Button>
+                  </div>
                 )}
               </div>
             ))}

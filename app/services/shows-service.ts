@@ -24,6 +24,7 @@ export interface ShowInstancePerformer {
   id: string;
   show_instance_id: string;
   performer_id: string;
+  position: number; // Explicit ordering for drag-and-drop
   performance_role?: string; // e.g., 'headliner', 'opener', 'host', 'feature', 'guest'
   booking_status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
   payment_amount?: number;
@@ -51,6 +52,7 @@ export interface ShowInstancePerformer {
 export interface CreateShowInstancePerformerData {
   show_instance_id: string;
   performer_id: string;
+  position: number; // Position in lineup (0-indexed)
   performance_role?: string;
   booking_status?: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
   payment_amount?: number;
@@ -198,7 +200,7 @@ export const showsService = {
         )
       `)
       .eq('show_instance_id', showInstanceId)
-      .order('created_at', { ascending: true });
+      .order('position', { ascending: true });
 
     return { data, error };
   },

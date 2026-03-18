@@ -17,6 +17,7 @@ tsconfig.tsbuildinfo
 .env.test.local
 .env.production.local
 .env.e2e
+.env.integration
 
 # Spec-kit agent folder (may contain credentials)
 .claude/

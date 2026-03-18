@@ -3,10 +3,14 @@ module.exports = {
   // Test environment
   testEnvironment: 'jsdom',
   
-  // File patterns
+  // File patterns — exclude __integration_tests__/ (covered by jest.integration.cjs)
   testMatch: [
     '<rootDir>/app/**/__tests__/**/*.{ts,tsx,js}',
     '<rootDir>/app/**/*.{spec,test}.{ts,tsx,js}'
+  ],
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/__integration_tests__/',
   ],
   
   // Setup files
