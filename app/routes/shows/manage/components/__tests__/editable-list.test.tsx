@@ -623,5 +623,128 @@ describe('EditableList', () => {
       expect(mockOnChange).toHaveBeenCalledWith([]);
     });
   });
+
+  describe('Time Inputs', () => {
+    const mockOnTimesChange = jest.fn();
+
+    beforeEach(() => {
+      mockOnTimesChange.mockClear();
+    });
+
+    it('should render a time input per row when times prop is supplied', () => {
+      render(
+        <EditableList
+          items={['Alice', 'Bob']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['8m', '15m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      const timeInputs = screen.getAllByTestId(/^time-input-/);
+      expect(timeInputs).toHaveLength(2);
+      expect(timeInputs[0]).toHaveValue('8m');
+      expect(timeInputs[1]).toHaveValue('15m');
+    });
+
+    it('should call onTimesChange with updated array when a time input changes', () => {
+      render(
+        <EditableList
+          items={['Alice', 'Bob']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['8m', '15m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      const firstTimeInput = screen.getByTestId('time-input-0');
+      fireEvent.change(firstTimeInput, { target: { value: '20m' } });
+
+      expect(mockOnTimesChange).toHaveBeenCalledWith(['20m', '15m']);
+    });
+
+    it('should display total runtime footer using formatTotalRuntime', () => {
+      render(
+        <EditableList
+          items={['Alice', 'Bob', 'Carol']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['20m', '20m', '20m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      // 3 x 20m = 60m = 1h
+      expect(screen.getByTestId('total-runtime')).toHaveTextContent('1h');
+    });
+
+    it('should show "0h" in the footer when times is empty', () => {
+      render(
+        <EditableList
+          items={[]}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={[]}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      expect(screen.getByTestId('total-runtime')).toHaveTextContent('0h');
+    });
+
+    it('should revert to previous valid value on blur with invalid input and not call onTimesChange', async () => {
+      render(
+        <EditableList
+          items={['Alice']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['15m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      const timeInput = screen.getByTestId('time-input-0');
+
+      // Change to invalid value
+      fireEvent.change(timeInput, { target: { value: 'abc' } });
+      // Blur to trigger revert
+      fireEvent.blur(timeInput);
+
+      // After blur, input should revert to '15m' (previous valid value)
+      expect(timeInput).toHaveValue('15m');
+      // onTimesChange should NOT have been called with invalid value
+      expect(mockOnTimesChange).not.toHaveBeenCalledWith(['abc']);
+    });
+
+    it('should ensure times length always equals items length', () => {
+      const { rerender } = render(
+        <EditableList
+          items={['Alice', 'Bob']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['8m', '8m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      const timeInputs = screen.getAllByTestId(/^time-input-/);
+      expect(timeInputs).toHaveLength(2);
+
+      rerender(
+        <EditableList
+          items={['Alice']}
+          onChange={mockOnChange}
+          onDirtyStateChange={mockOnDirtyStateChange}
+          times={['8m']}
+          onTimesChange={mockOnTimesChange}
+        />
+      );
+
+      const updatedTimeInputs = screen.getAllByTestId(/^time-input-/);
+      expect(updatedTimeInputs).toHaveLength(1);
+    });
+  });
 });
 

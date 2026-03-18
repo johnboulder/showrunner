@@ -59,20 +59,8 @@ export function NavBar() {
               <Nav.Link as={Link} to="/shows" active={location.pathname === '/shows'} onClick={closeMenu}>
                 Shows
               </Nav.Link>
-              <Nav.Link as={Link} to="/schedule" active={location.pathname === '/schedule'} onClick={closeMenu}>
-                Schedule
-              </Nav.Link>
-              <Nav.Link as={Link} to="/contacts" active={location.pathname === '/contacts'} onClick={closeMenu}>
-                Contacts
-              </Nav.Link>
               
               {/* Role-based navigation items */}
-              {hasPermission(PERMISSIONS.PERFORMER_PROFILES_VIEW) && (
-                <Nav.Link as={Link} to="/performers" active={location.pathname === '/performers'} onClick={closeMenu}>
-                  Performers
-                </Nav.Link>
-              )}
-              
               {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
                 <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'} onClick={closeMenu}>
                   User Management

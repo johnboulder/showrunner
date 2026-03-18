@@ -181,6 +181,7 @@ describe('ManageShow - User Event Integration Tests', () => {
           booking_status: 'pending',
           payment_currency: 'USD',
           payment_status: 'unpaid',
+          performance_time: '8m',
         });
       });
     });
@@ -567,6 +568,50 @@ describe('ManageShow - User Event Integration Tests', () => {
         });
         expect(errorElement).toBeInTheDocument();
       }, { timeout: 3000 });
+    });
+  });
+
+  describe('Discard Changes', () => {
+    it('should revert instancePerformers to savedInstancePerformers when Discard is clicked', async () => {
+      const user = userEvent.setup();
+
+      mockPerformerService.findOrCreatePerformerByName.mockResolvedValue({
+        data: { id: 'new-perf-id', stageName: 'New Performer', userId: 'user-1', specialties: [] },
+        error: null,
+      });
+
+      mockShowsService.getShowInstancePerformers
+        .mockResolvedValueOnce({ data: [], error: null }); // initial load only
+
+      render(<ManageShow />);
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
+
+      // Add a performer so the card becomes dirty
+      const addButton = await screen.findByTestId('add-item-button');
+      await user.click(addButton);
+
+      const input = screen.getByRole('textbox');
+      await user.type(input, 'New Performer');
+      await user.keyboard('{Enter}');
+
+      // Save and Discard buttons should appear
+      await waitFor(() => {
+        expect(screen.getByTestId('save-changes-button')).toBeInTheDocument();
+        expect(screen.getByTestId('discard-changes-button')).toBeInTheDocument();
+      });
+
+      // Click Discard
+      await user.click(screen.getByTestId('discard-changes-button'));
+
+      // Buttons should disappear (card is clean again)
+      await waitFor(() => {
+        expect(screen.queryByTestId('save-changes-button')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('discard-changes-button')).not.toBeInTheDocument();
+      });
+
+      // The newly added performer should be gone
+      expect(screen.queryByText('New Performer')).not.toBeInTheDocument();
     });
   });
 });

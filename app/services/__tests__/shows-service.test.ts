@@ -738,5 +738,49 @@ describe('ShowsService', () => {
       expect(result.error).toEqual(mockError);
     });
   });
+
+  describe('Show Instance Performers Operations', () => {
+    describe('addPerformerToShowInstance', () => {
+      it('should forward performance_time to Supabase insert call', async () => {
+        const performerData = {
+          show_instance_id: 'instance-123',
+          performer_id: 'performer-456',
+          position: 0,
+          booking_status: 'pending' as const,
+          payment_currency: 'USD',
+          payment_status: 'unpaid' as const,
+          performance_time: '15m',
+        };
+
+        const mockResult = { id: 'ip-123', ...performerData };
+        mockSingle.mockResolvedValueOnce({ data: mockResult, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        await showsService.addPerformerToShowInstance(performerData);
+
+        expect(mockInsert).toHaveBeenCalledWith([
+          expect.objectContaining({ performance_time: '15m' })
+        ]);
+      });
+
+      it('should work without performance_time (optional field)', async () => {
+        const performerData = {
+          show_instance_id: 'instance-123',
+          performer_id: 'performer-456',
+          position: 0,
+          booking_status: 'pending' as const,
+          payment_currency: 'USD',
+          payment_status: 'unpaid' as const,
+        };
+
+        const mockResult = { id: 'ip-123', ...performerData };
+        mockSingle.mockResolvedValueOnce({ data: mockResult, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.addPerformerToShowInstance(performerData);
+        expect(result.error).toBeNull();
+      });
+    });
+  });
 });
 
