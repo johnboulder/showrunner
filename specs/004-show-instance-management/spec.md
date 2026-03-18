@@ -155,19 +155,26 @@ As a product owner, I want the performer creation and linkage to allow future ch
 
 ## Open Questions
 
-1. Should lineup order be stored as a numeric `position` column or as an ordered array on the instance record?
-2. Should a performer lookup be exact match only, or case-insensitive and trimmed?
-3. Do we need to support removing performers from the lineup in this iteration?
-4. Should drag and drop be implemented with an existing library or native HTML5 drag events?
+1. ~~Should lineup order be stored as a numeric `position` column or as an ordered array on the instance record?~~  
+   **Resolved**: `position INTEGER` column on the `show_instance_performers` join table. Migration `20260222000000_add_performer_position.sql` implements this.
+
+2. ~~Should a performer lookup be exact match only, or case-insensitive and trimmed?~~  
+   **Resolved**: Case-insensitive (`.ilike()`) with trimming via `normalizePerformerName()` in `performer-service.ts`.
+
+3. ~~Do we need to support removing performers from the lineup in this iteration?~~  
+   **Resolved**: Yes. Users can delete performers from the list inline. The save operation removes any performers no longer in the list from the `show_instance_performers` table.
+
+4. ~~Should drag and drop be implemented with an existing library or native HTML5 drag events?~~  
+   **Resolved**: Native HTML5 drag events in `editable-list.tsx`. No additional DnD library dependency added. Keyboard-accessible Up/Down button fallback also implemented.
 
 ---
 
 ## Definition of Done
 
-- [ ] All acceptance scenarios pass
-- [ ] Unit tests cover performer lookup, creation, and lineup persistence
-- [ ] Integration tests cover add, save, reorder, and reload flows
-- [ ] UI remains in-place with no new panels or modals
-- [ ] Drag and drop works with mouse and keyboard (or provides fallback)
-- [ ] Data is scoped to the current user
-- [ ] All lint and test suites pass
+- [x] All acceptance scenarios pass
+- [x] Unit tests cover performer lookup, creation, and lineup persistence
+- [x] Integration tests cover add, save, reorder, and reload flows
+- [x] UI remains in-place with no new panels or modals
+- [x] Drag and drop works with mouse and keyboard (or provides fallback)
+- [x] Data is scoped to the current user
+- [x] All lint and test suites pass

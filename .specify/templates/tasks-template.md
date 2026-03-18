@@ -1,4 +1,5 @@
 ---
+
 description: "Task list template for feature implementation"
 ---
 
@@ -12,17 +13,17 @@ description: "Task list template for feature implementation"
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
 
 ## Format: `[ID] [P?] [Story] Description`
+
 - **[P]**: Can run in parallel (different files, no dependencies)
 - **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
 - Include exact file paths in descriptions
 
 ## Path Conventions
-- **Showrunner project**: `app/` (React Router components, routes, contexts), `public/` (static assets)
-- **Components**: `app/components/` for reusable UI components
-- **Routes**: `app/routes/` for page-level route components  
-- **Services**: `app/services/` for data layer and API calls
-- **Contexts**: `app/contexts/` for React Context providers
-- All tasks must consider mobile-responsive design and authentication requirements per constitution
+
+- **Single project**: `src/`, `tests/` at repository root
+- **Web app**: `backend/src/`, `frontend/src/`
+- **Mobile**: `api/src/`, `ios/src/` or `android/src/`
+- Paths shown below assume single project - adjust based on plan.md structure
 
 <!-- 
   ============================================================================
@@ -45,15 +46,11 @@ description: "Task list template for feature implementation"
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-**Purpose**: Feature setup within existing Showrunner project structure
+**Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create feature-specific components in `app/components/`
-- [ ] T002 Set up routes in `app/routes/` with proper authentication guards
-- [ ] T003 [P] Add mobile-responsive Bootstrap classes and test on mobile devices
-- [ ] T004 Configure Supabase database schema and RLS policies if needed (optimize for free tier)
-- [ ] T005 [P] Add TypeScript interfaces and ensure strict mode compliance
-- [ ] T006 [P] Implement code splitting and lazy loading to minimize bundle size
-- [ ] T007 Optimize images and assets for minimal bandwidth usage
+- [ ] T001 Create project structure per implementation plan
+- [ ] T002 Initialize [language] project with [framework] dependencies
+- [ ] T003 [P] Configure linting and formatting tools
 
 ---
 
@@ -84,7 +81,7 @@ Examples of foundational tasks (adjust based on your project):
 
 ### Tests for User Story 1 (OPTIONAL - only if tests requested) ⚠️
 
-**NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
 - [ ] T010 [P] [US1] Contract test for [endpoint] in tests/contract/test_[name].py
 - [ ] T011 [P] [US1] Integration test for [user journey] in tests/integration/test_[name].py
@@ -252,5 +249,3 @@ With multiple developers:
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
-
-

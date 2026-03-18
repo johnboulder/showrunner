@@ -18,7 +18,7 @@ if (!env || !['local', 'test'].includes(env)) {
 
 // Map environment names to React Router modes
 const modeMap = {
-  local: 'local',
+  local: 'development',
   test: 'production'
 };
 

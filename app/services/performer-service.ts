@@ -3,7 +3,7 @@ import { supabase } from '../config/supabase';
 // Performer Profile Types
 export interface PerformerProfile {
   id: string;
-  userId: string;
+  userId: string | null;
   stageName?: string;
   bio?: string;
   specialties: string[];
@@ -155,7 +155,7 @@ class PerformerService {
   }
 
   // Create performer profile
-  async createPerformerProfile(userId: string, profile: CreatePerformerProfile): Promise<{ data: PerformerProfile | null; error: any }> {
+  async createPerformerProfile(userId: string | null, profile: CreatePerformerProfile): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
       const profileData = {
         user_id: userId,
@@ -394,13 +394,25 @@ class PerformerService {
     }
   }
 
+  // Normalize performer name for consistent matching
+  private normalizePerformerName(name: string): string {
+    return name.trim().toLowerCase();
+  }
+
   // TODO use short-circuit logic, too much returning "null" in this
   async findPerformerByName(name: string): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
+      // Normalize the search term (trim whitespace and lowercase)
+      const normalizedName = this.normalizePerformerName(name);
+      
+      if (!normalizedName) {
+        return { data: null, error: { message: 'Performer name cannot be empty' } };
+      }
+
       const { data, error } = await this.supabaseClient
         .from('performer_profiles')
         .select('*')
-        .ilike('stage_name', name)
+        .ilike('stage_name', normalizedName)
         .limit(1);
 
       if (error) {
@@ -456,26 +468,24 @@ class PerformerService {
         return { data: existing, error: null };
       }
 
-      let performerUserId = userId;
+      let performerUserId: string | null = userId ?? null;
 
       if (!performerUserId) {
-        if (user) {
+        const { data: authData } = await this.supabaseClient.auth.getUser();
+        const authUser = authData?.user;
 
+        if (authUser) {
+          const { data: existingProfile } = await this.getPerformerProfile(authUser.id);
           if (!existingProfile) {
-            // User doesn't have a profile yet, use their ID
-            performerUserId = user.id;
-          } else {
-            // User already has a profile, generate a unique ID for this new performer
-            // Use a simple hash of the name to create a deterministic UUID
-            performerUserId = this.generatePerformerUserId(name);
+            // Authenticated user without a profile yet — use their real auth ID
+            performerUserId = authUser.id;
           }
-        } else {
-          // Not authenticated, generate a unique ID based on the name
-          performerUserId = this.generatePerformerUserId(name);
+          // else: user already has a profile, so this is an external performer → null
         }
+        // else: not authenticated → external performer → null
       }
 
-      // Create new profile
+      // Create new profile. External performers (no auth account) have user_id = null.
       const newProfile: CreatePerformerProfile = {
         stageName: name,
         bio: `Performer profile for ${name}`,
@@ -484,7 +494,7 @@ class PerformerService {
         currency: 'USD',
       };
 
-      const result = await this.createPerformerProfile(performerUserId!, newProfile);
+      const result = await this.createPerformerProfile(performerUserId, newProfile);
 
       // If we get a duplicate key error, try to find the performer again
       if (result.error && result.error.code === '23505') {
@@ -500,20 +510,6 @@ class PerformerService {
     }
   }
 
-  // Generate a deterministic UUID for a performer based on their name
-  private generatePerformerUserId(name: string): string {
-    // Simple hash function to generate a UUID-like string from the name
-    // This ensures the same name always generates the same ID
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) {
-      hash = ((hash << 5) - hash) + name.charCodeAt(i);
-      hash = hash & hash; // Convert to 32bit integer
-    }
-
-    // Convert to positive number and pad to create UUID format
-    const positiveHash = Math.abs(hash);
-    return `performer-${positiveHash.toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
-  }
 }
 
 export { PerformerService };

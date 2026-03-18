@@ -429,7 +429,7 @@ describe('performerService', () => {
       expect(data!.stageName).toBe('The Amazing Performer');
       expect(mockSupabase.from).toHaveBeenCalledWith('performer_profiles');
       expect(builder.select).toHaveBeenCalledWith('*');
-      expect(builder.ilike).toHaveBeenCalledWith('stage_name', 'The Amazing Performer');
+      expect(builder.ilike).toHaveBeenCalledWith('stage_name', 'the amazing performer');
       expect(builder.limit).toHaveBeenCalledWith(1);
     });
 
@@ -593,7 +593,7 @@ describe('performerService', () => {
       expect(data!.userId).toBe('auth-user-id');
     });
 
-    it('generates unique ID when authenticated user already has profile', async () => {
+    it('uses null user_id when authenticated user already has a profile (external performer)', async () => {
       const authUser = { id: 'auth-user-id' };
       mockSupabase.auth.getUser.mockResolvedValue({ data: { user: authUser }, error: null });
 
@@ -617,7 +617,7 @@ describe('performerService', () => {
 
       const newPerformer = mkDbRow({
         id: 'pf-generated',
-        user_id: 'performer-deadbeef-0000-0000-0000-000000000000', // Expected generated ID pattern
+        user_id: null,
         stage_name: 'Another Performer',
         bio: 'Performer profile for Another Performer',
         experience_level: 'beginner'
@@ -630,20 +630,23 @@ describe('performerService', () => {
 
       expect(error).toBeNull();
       expect(data!.stageName).toBe('Another Performer');
-      expect(data!.userId).toMatch(/^performer-/);
+      // External performer: user_id must be null, not a generated UUID
+      const insertedUserId = builder.insert.mock.calls[0][0].user_id;
+      expect(insertedUserId).toBeNull();
     });
 
-    it('generates unique ID when not authenticated', async () => {
+    it('uses null user_id when not authenticated (external performer)', async () => {
+      // External performers have no Supabase auth account — user_id must be null
+      // so the FK constraint is not evaluated (PostgreSQL skips FK for NULL values).
       mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
 
-      // First search returns nothing
       builder.select.mockReturnValue(builder);
       builder.ilike.mockReturnValue(builder);
       builder.limit.mockResolvedValue({ data: [], error: null });
 
       const newPerformer = mkDbRow({
         id: 'pf-gen',
-        user_id: 'performer-12345678-0000-0000-0000-000000000000',
+        user_id: null,
         stage_name: 'Generated ID Performer',
         bio: 'Performer profile for Generated ID Performer',
         experience_level: 'beginner'
@@ -652,10 +655,10 @@ describe('performerService', () => {
       builder.insert.mockReturnValue(builder);
       builder.single.mockResolvedValue({ data: newPerformer, error: null });
 
-      const { data, error } = await service.findOrCreatePerformerByName('Generated ID Performer');
+      await service.findOrCreatePerformerByName('Generated ID Performer');
 
-      expect(error).toBeNull();
-      expect(data!.userId).toMatch(/^performer-/);
+      const insertedUserId = builder.insert.mock.calls[0][0].user_id;
+      expect(insertedUserId).toBeNull();
     });
 
     it('retries find on duplicate key error (23505)', async () => {
@@ -761,70 +764,26 @@ describe('performerService', () => {
     });
   });
 
-  describe('generatePerformerUserId (private method)', () => {
-    it('generates consistent IDs for same name', async () => {
-      // We can't directly test private methods, but we can test through findOrCreatePerformerByName
+  describe('external performer user_id handling', () => {
+    it('inserts null user_id for each new external performer', async () => {
+      // External performers (added by a producer by name) have no auth account.
+      // user_id must be null so the FK constraint is not evaluated.
       mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
 
       builder.select.mockReturnValue(builder);
       builder.ilike.mockReturnValue(builder);
       builder.limit.mockResolvedValue({ data: [], error: null });
 
-      const performer1 = mkDbRow({
-        id: 'pf-1',
-        user_id: 'performer-12345678-0000-0000-0000-000000000000',
-        stage_name: 'Test Name'
-      });
-
-      const performer2 = mkDbRow({
-        id: 'pf-2',
-        user_id: 'performer-12345678-0000-0000-0000-000000000000',
-        stage_name: 'Test Name'
-      });
-
       builder.insert.mockReturnValue(builder);
       builder.single
-        .mockResolvedValueOnce({ data: performer1, error: null })
-        .mockResolvedValueOnce({ data: performer2, error: null });
+        .mockResolvedValueOnce({ data: mkDbRow({ id: 'pf-1', user_id: null, stage_name: 'Name One' }), error: null })
+        .mockResolvedValueOnce({ data: mkDbRow({ id: 'pf-2', user_id: null, stage_name: 'Name Two' }), error: null });
 
-      const result1 = await service.findOrCreatePerformerByName('Test Name');
-      const result2 = await service.findOrCreatePerformerByName('Test Name');
+      await service.findOrCreatePerformerByName('Name One');
+      await service.findOrCreatePerformerByName('Name Two');
 
-      // Both should generate the same user_id pattern
-      expect(result1.data!.userId).toMatch(/^performer-/);
-      expect(result2.data!.userId).toMatch(/^performer-/);
-    });
-
-    it('generates different IDs for different names', async () => {
-      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
-
-      builder.select.mockReturnValue(builder);
-      builder.ilike.mockReturnValue(builder);
-      builder.limit.mockResolvedValue({ data: [], error: null });
-
-      const performer1 = mkDbRow({
-        id: 'pf-1',
-        user_id: 'performer-aaaaaaaa-0000-0000-0000-000000000000',
-        stage_name: 'Name One'
-      });
-
-      const performer2 = mkDbRow({
-        id: 'pf-2',
-        user_id: 'performer-bbbbbbbb-0000-0000-0000-000000000000',
-        stage_name: 'Name Two'
-      });
-
-      builder.insert.mockReturnValue(builder);
-      builder.single
-        .mockResolvedValueOnce({ data: performer1, error: null })
-        .mockResolvedValueOnce({ data: performer2, error: null });
-
-      const result1 = await service.findOrCreatePerformerByName('Name One');
-      const result2 = await service.findOrCreatePerformerByName('Name Two');
-
-      // IDs should be different (even though we're mocking, the actual calls would differ)
-      expect(result1.data!.userId).toMatch(/^performer-/);
-      expect(result2.data!.userId).toMatch(/^performer-/);
+      expect(builder.insert.mock.calls[0][0].user_id).toBeNull();
+      expect(builder.insert.mock.calls[1][0].user_id).toBeNull();
     });
   });
 

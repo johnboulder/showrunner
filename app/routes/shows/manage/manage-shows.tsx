@@ -26,6 +26,7 @@ function ManageShow() {
 
   // Track performers and dirty state for each instance
   const [instancePerformers, setInstancePerformers] = useState<Record<string, ShowInstancePerformer[]>>({});
+  const [savedInstancePerformers, setSavedInstancePerformers] = useState<Record<string, ShowInstancePerformer[]>>({}); // For rollback on error
   const [dirtyInstances, setDirtyInstances] = useState<Set<string>>(new Set());
   const [savingInstances, setSavingInstances] = useState<Set<string>>(new Set());
   const [loadingPerformers, setLoadingPerformers] = useState<Record<string, boolean>>({});
@@ -93,6 +94,7 @@ function ManageShow() {
     }
 
     setInstancePerformers(performersData);
+    setSavedInstancePerformers(performersData); // Store saved state for rollback
   };
 
   const handleCreateInstance = async (e: React.FormEvent) => {
@@ -146,15 +148,19 @@ function ManageShow() {
     const existingPerformers = instancePerformers[instanceId] || [];
 
     // Map new items to performers, preserving existing data where possible
-    const performers = items.map(name => {
+    // Position is determined by array index
+    const performers = items.map((name, index) => {
       // Try to find an existing performer with this name
       const existing = existingPerformers.find(p =>
         p.performer_profile?.stage_name === name
       );
 
       if (existing) {
-        // Keep the existing performer data (preserves ID and performer_id)
-        return existing;
+        // Keep the existing performer data but update position
+        return {
+          ...existing,
+          position: index,
+        };
       }
 
       // New performer - create temporary object with name stored temporarily
@@ -163,6 +169,7 @@ function ManageShow() {
         id: '', // Temporary ID, will be replaced on save
         show_instance_id: instanceId,
         performer_id: '', // Will be set during save
+        position: index, // Set position based on order in list
         performance_role: undefined,
         booking_status: 'pending' as const,
         payment_currency: 'USD',
@@ -199,10 +206,27 @@ function ManageShow() {
       console.log('Saving performers:', performers);
 
       // Filter out performers with empty names (unsaved/incomplete entries)
+      // Validate and normalize names
       const validPerformers = performers.filter(p => {
         const name = (p as any)._tempName || p.performer_profile?.stage_name;
-        return name && name.trim();
+        return name && name.trim().length > 0;
       });
+
+      // Validate that we don't have empty names
+      const hasEmptyNames = performers.some(p => {
+        const name = (p as any)._tempName || p.performer_profile?.stage_name;
+        return !name || name.trim().length === 0;
+      });
+
+      if (hasEmptyNames) {
+        setError('Performer names cannot be empty. Please remove empty entries or add names.');
+        setSavingInstances(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(instanceId);
+          return newSet;
+        });
+        return;
+      }
 
       // Get current performers from database
       const { data: existingPerformers, error: fetchError } = await showsService.getShowInstancePerformers(instanceId);
@@ -213,33 +237,48 @@ function ManageShow() {
 
       console.log('Existing performers from DB:', existingPerformers);
 
-      // Create sets of performer IDs for comparison
-      const existingPerformerIds = new Set((existingPerformers || []).map(p => p.performer_id));
+      // Create map of existing performers by performer_id for easy lookup
+      const existingPerformerMap = new Map(
+        (existingPerformers || []).map(p => [p.performer_id, p])
+      );
       const currentPerformerIds = new Set<string>();
 
-      // Process each valid performer in the current list
-      for (const performer of validPerformers) {
+      // Process each valid performer in the current list with position
+      let hadPerformerError = false;
+      for (let position = 0; position < validPerformers.length; position++) {
+        const performer = validPerformers[position];
         // Get performer name from temporary field or from existing profile
         const performerName = (performer as any)._tempName || performer.performer_profile?.stage_name;
         
         if (performerName && performerName.trim()) {
           const trimmedName = performerName.trim();
 
-          // If this performer already has a valid performer_id, it exists in the DB
+          // If this performer already has a valid performer_id, it might exist in the DB
           if (performer.performer_id && performer.id) {
-            console.log('Keeping existing performer:', trimmedName, performer.performer_id);
+            console.log('Existing performer:', trimmedName, performer.performer_id, 'position:', position);
             currentPerformerIds.add(performer.performer_id);
-            continue; // Skip - already exists
+            
+            // Check if position has changed and update if needed
+            const existingPerformer = existingPerformerMap.get(performer.performer_id);
+            if (existingPerformer && existingPerformer.position !== position) {
+              console.log(`Updating position for ${trimmedName} from ${existingPerformer.position} to ${position}`);
+              const { error: updateError } = await showsService.updateShowInstancePerformer(performer.id, { position });
+              if (updateError) {
+                console.error('Failed to update performer position:', updateError);
+              }
+            }
+            continue;
           }
 
-          console.log('Processing new performer:', trimmedName);
+          console.log('Processing new performer:', trimmedName, 'position:', position);
 
-          // Find or create performer profile by name
+          // Find or create performer profile by name (now with normalization)
           const { data: performerProfile, error: performerError } = await performerService.findOrCreatePerformerByName(trimmedName);
 
           if (performerError) {
             console.error('Failed to find/create performer profile:', performerError);
-            setError(`Failed to create performer profile for ${trimmedName}`);
+            setError(`Failed to create performer profile for ${trimmedName}: ${performerError.message || 'Unknown error'}`);
+            hadPerformerError = true;
             continue;
           }
 
@@ -251,17 +290,27 @@ function ManageShow() {
           console.log('Found/created performer profile:', performerProfile);
 
           // Check if this performer is already linked to this show instance
-          if (existingPerformerIds.has(performerProfile.id)) {
+          if (existingPerformerMap.has(performerProfile.id)) {
             console.log('Performer already linked to show instance:', trimmedName);
             currentPerformerIds.add(performerProfile.id);
+            
+            // Update position if changed
+            const existingPerformer = existingPerformerMap.get(performerProfile.id)!;
+            if (existingPerformer.position !== position) {
+              console.log(`Updating position for ${trimmedName} from ${existingPerformer.position} to ${position}`);
+              const { error: updateError } = await showsService.updateShowInstancePerformer(existingPerformer.id, { position });
+              if (updateError) {
+                console.error('Failed to update performer position:', updateError);
+              }
+            }
             continue;
           }
 
-          // Create a properly typed object with only valid fields
-          // Notes field is left empty - it's for booking notes, not performer name
+          // Create a properly typed object with position
           const performerData = {
             show_instance_id: instanceId,
             performer_id: performerProfile.id,
+            position, // Add explicit position
             booking_status: 'pending' as const,
             payment_currency: 'USD',
             payment_status: 'unpaid' as const,
@@ -284,7 +333,7 @@ function ManageShow() {
       // Delete performers that are no longer in the list
       for (const existingPerformer of (existingPerformers || [])) {
         if (!currentPerformerIds.has(existingPerformer.performer_id)) {
-          console.log('Removing performer no longer in list:', existingPerformer.notes);
+          console.log('Removing performer no longer in list:', existingPerformer.performer_profile?.stage_name);
           const { error: deleteError } = await showsService.removePerformerFromShowInstance(existingPerformer.id);
           if (deleteError) {
             console.error('Failed to remove performer:', deleteError);
@@ -292,7 +341,7 @@ function ManageShow() {
         }
       }
 
-      // Reload performers to get updated data
+      // Reload performers to get updated data with positions
       const { data: updatedPerformers, error: reloadError } = await showsService.getShowInstancePerformers(instanceId);
       console.log('Reloaded performers from DB:', updatedPerformers);
 
@@ -303,6 +352,8 @@ function ManageShow() {
 
       if (updatedPerformers) {
         setInstancePerformers(prev => ({ ...prev, [instanceId]: updatedPerformers }));
+        // Update saved state after successful save
+        setSavedInstancePerformers(prev => ({ ...prev, [instanceId]: updatedPerformers }));
       }
 
       // Clear dirty state after successful save
@@ -311,10 +362,28 @@ function ManageShow() {
         newSet.delete(instanceId);
         return newSet;
       });
+      
+      // Clear any previous errors only if no performer-level errors occurred
+      if (!hadPerformerError) {
+        setError(null);
+      }
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to save show instance';
       setError(errorMessage);
       console.error('Error saving performers:', err);
+      
+      // Rollback to last saved state on error
+      const savedPerformers = savedInstancePerformers[instanceId];
+      if (savedPerformers) {
+        console.log('Rolling back to last saved state');
+        setInstancePerformers(prev => ({ ...prev, [instanceId]: savedPerformers }));
+        // Clear dirty state since we've rolled back
+        setDirtyInstances(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(instanceId);
+          return newSet;
+        });
+      }
     } finally {
       setSavingInstances(prev => {
         const newSet = new Set(prev);
@@ -399,7 +468,7 @@ function ManageShow() {
                 if (tempName !== undefined) {
                   return tempName; // Could be empty string for new performers
                 }
-                return p.performer_profile?.stage_name || '';
+                return p.performer_profile?.stage_name || 'Unnamed Performer';
               });
 
               return (
