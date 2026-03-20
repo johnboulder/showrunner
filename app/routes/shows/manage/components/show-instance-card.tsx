@@ -11,10 +11,13 @@ interface ShowInstanceCardProps {
   instance: ShowInstance;
   listItems: string[];
   onListItemsChange: (items: string[]) => void;
+  listTimes?: string[];
+  onListTimesChange?: (times: string[]) => void;
   isDirty: boolean;
   onDirtyChange: (isDirty: boolean) => void;
   isSaving: boolean;
   onSave: () => void;
+  onDiscard?: () => void;
   onDelete?: (instanceId: string) => void;
 }
 
@@ -22,10 +25,13 @@ export function ShowInstanceCard({
   instance,
   listItems,
   onListItemsChange,
+  listTimes,
+  onListTimesChange,
   isDirty,
   onDirtyChange,
   isSaving,
   onSave,
+  onDiscard,
   onDelete
 }: ShowInstanceCardProps) {
   const { user } = useAuth();
@@ -63,7 +69,7 @@ export function ShowInstanceCard({
           onDelete(instance.id);
         }
       }
-    } catch (err) {
+    } catch {
       alert('Failed to delete show instance');
     } finally {
       setIsDeleting(false);
@@ -105,21 +111,32 @@ export function ShowInstanceCard({
             items={listItems}
             onChange={onListItemsChange}
             onDirtyStateChange={onDirtyChange}
+            times={listTimes}
+            onTimesChange={onListTimesChange}
           />
         </div>
 
         <div className="mt-auto">
           {isDirty && (
-            <div className="mb-2">
+            <div className="mb-2 d-flex gap-2">
               <Button
                 variant="primary"
                 size="sm"
                 onClick={onSave}
                 disabled={isSaving}
-                className="w-100"
+                className="flex-grow-1"
                 data-testid="save-changes-button"
               >
                 {isSaving ? 'Saving...' : 'Save Changes'}
+              </Button>
+              <Button
+                variant="outline-secondary"
+                size="sm"
+                onClick={onDiscard}
+                disabled={isSaving}
+                data-testid="discard-changes-button"
+              >
+                Discard Changes
               </Button>
             </div>
           )}

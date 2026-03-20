@@ -1,19 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Form, Button } from 'react-bootstrap';
 import { FaTrash, FaGripVertical, FaArrowUp, FaArrowDown } from 'react-icons/fa';
+import { parsePerformanceTime, formatTotalRuntime } from '../utils/performance-time';
 
 interface EditableListProps {
   items: string[];
   onChange: (items: string[]) => void;
   onDirtyStateChange: (isDirty: boolean) => void;
+  times?: string[];
+  onTimesChange?: (times: string[]) => void;
 }
 
-export function EditableList({ items, onChange, onDirtyStateChange }: EditableListProps) {
+export function EditableList({ items, onChange, onDirtyStateChange, times, onTimesChange }: EditableListProps) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [localTimes, setLocalTimes] = useState<string[]>(times ?? []);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setLocalTimes(times ?? []);
+  }, [times]);
 
   useEffect(() => {
     if (editingIndex !== null && inputRef.current) {
@@ -53,7 +61,7 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
     setEditingIndex(null);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
+  const handleKeyDown = (e: React.KeyboardEvent, _index: number) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       setEditingIndex(null);
@@ -119,6 +127,28 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
     onChange(newItems);
     onDirtyStateChange(true);
   };
+
+  const handleTimeChange = (index: number, value: string) => {
+    const newLocalTimes = [...localTimes];
+    newLocalTimes[index] = value;
+    setLocalTimes(newLocalTimes);
+    if (parsePerformanceTime(value) > 0) {
+      onTimesChange?.(newLocalTimes);
+    }
+  };
+
+  const handleTimeBlur = (index: number) => {
+    const value = localTimes[index];
+    if (parsePerformanceTime(value) === 0 && value !== '') {
+      const newLocalTimes = [...localTimes];
+      newLocalTimes[index] = times?.[index] ?? '8m';
+      setLocalTimes(newLocalTimes);
+    }
+  };
+
+  const totalRuntime = times !== undefined
+    ? formatTotalRuntime(localTimes.reduce((sum, t) => sum + parsePerformanceTime(t), 0))
+    : null;
 
   return (
     <div className="editable-list">
@@ -220,6 +250,17 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
                     {item || 'Click to edit'}
                   </div>
                 )}
+                {times !== undefined && editingIndex !== index && (
+                  <Form.Control
+                    data-testid={`time-input-${index}`}
+                    type="text"
+                    value={localTimes[index] ?? '8m'}
+                    onChange={(e) => handleTimeChange(index, e.target.value)}
+                    onBlur={() => handleTimeBlur(index)}
+                    style={{ width: '64px', flexShrink: 0 }}
+                    aria-label={`Performance time for ${item || 'performer'}`}
+                  />
+                )}
                 {editingIndex !== index && (
                   <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                     {/* Keyboard fallback: Move up/down buttons */}
@@ -311,6 +352,14 @@ export function EditableList({ items, onChange, onDirtyStateChange }: EditableLi
             + Add item
           </div>
         </>
+      )}
+      {times !== undefined && (
+        <div
+          data-testid="total-runtime"
+          style={{ marginTop: '8px', fontSize: '13px', color: '#6c757d', textAlign: 'right' }}
+        >
+          Total: {totalRuntime}
+        </div>
       )}
     </div>
   );

@@ -2,7 +2,7 @@
 // Tests written first, implementation follows
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { NavBar } from '../nav-bar';
@@ -201,8 +201,6 @@ describe('NavBar Component', () => {
         );
 
         expect(screen.getByRole('link', { name: 'Shows' })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Schedule' })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Contacts' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Profile' })).toBeInTheDocument();
       });
 
@@ -254,20 +252,6 @@ describe('NavBar Component', () => {
         email: 'test@example.com',
         user_metadata: {}
       };
-    });
-
-    it('should show performer link when user has performer view permission', () => {
-      mockRole.hasPermission.mockImplementation((permission: Permission) => 
-        permission.resource === 'performer-profiles' && permission.action === 'view'
-      );
-
-      render(
-        <TestWrapper>
-          <NavBar />
-        </TestWrapper>
-      );
-
-      expect(screen.getByRole('link', { name: 'Performers' })).toBeInTheDocument();
     });
 
     it('should show user management link when user has user management permission', () => {
@@ -552,28 +536,6 @@ describe('NavBar Component', () => {
       expect(showsLink).toHaveClass('active');
     });
 
-    it('should mark schedule nav link as active on schedule page', () => {
-      render(
-        <TestWrapper initialPath="/schedule">
-          <NavBar />
-        </TestWrapper>
-      );
-
-      const scheduleLink = screen.getByRole('link', { name: 'Schedule' });
-      expect(scheduleLink).toHaveClass('active');
-    });
-
-    it('should mark contacts nav link as active on contacts page', () => {
-      render(
-        <TestWrapper initialPath="/contacts">
-          <NavBar />
-        </TestWrapper>
-      );
-
-      const contactsLink = screen.getByRole('link', { name: 'Contacts' });
-      expect(contactsLink).toHaveClass('active');
-    });
-
     it('should mark profile nav link as active on profile page', () => {
       render(
         <TestWrapper initialPath="/profile">
@@ -583,21 +545,6 @@ describe('NavBar Component', () => {
 
       const profileLink = screen.getByRole('link', { name: 'Profile' });
       expect(profileLink).toHaveClass('active');
-    });
-
-    it('should mark performers nav link as active when visible and on performers page', () => {
-      mockRole.hasPermission.mockImplementation((permission: Permission) => 
-        permission.resource === 'performer-profiles' && permission.action === 'view'
-      );
-
-      render(
-        <TestWrapper initialPath="/performers">
-          <NavBar />
-        </TestWrapper>
-      );
-
-      const performersLink = screen.getByRole('link', { name: 'Performers' });
-      expect(performersLink).toHaveClass('active');
     });
 
     it('should mark user management nav link as active when visible and on admin users page', () => {
@@ -623,8 +570,6 @@ describe('NavBar Component', () => {
       );
 
       expect(screen.getByRole('link', { name: 'Shows' })).not.toHaveClass('active');
-      expect(screen.getByRole('link', { name: 'Schedule' })).not.toHaveClass('active');
-      expect(screen.getByRole('link', { name: 'Contacts' })).not.toHaveClass('active');
       expect(screen.getByRole('link', { name: 'Profile' })).not.toHaveClass('active');
     });
   });
@@ -732,6 +677,48 @@ describe('NavBar Component', () => {
       );
 
       expect(screen.getByRole('button', { name: 'test@example.com' })).toBeInTheDocument();
+    });
+  });
+
+  describe('Removed Navigation Links (US3)', () => {
+    it('should not render a Schedule nav link', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.queryByText('Schedule')).not.toBeInTheDocument();
+    });
+
+    it('should not render a Contacts nav link', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.queryByText('Contacts')).not.toBeInTheDocument();
+    });
+
+    it('should not render a Performers nav link', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+      mockRole.hasPermission.mockReturnValue(true); // grant all permissions
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      expect(screen.queryByText('Performers')).not.toBeInTheDocument();
     });
   });
 });

@@ -29,7 +29,9 @@ function ManageShow() {
   const [savedInstancePerformers, setSavedInstancePerformers] = useState<Record<string, ShowInstancePerformer[]>>({}); // For rollback on error
   const [dirtyInstances, setDirtyInstances] = useState<Set<string>>(new Set());
   const [savingInstances, setSavingInstances] = useState<Set<string>>(new Set());
-  const [loadingPerformers, setLoadingPerformers] = useState<Record<string, boolean>>({});
+
+  // Track performance times for each instance (parallel array to instancePerformers)
+  const [instanceTimes, setInstanceTimes] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     if (showId) {
@@ -69,7 +71,7 @@ function ManageShow() {
         // Load performers for each instance
         await loadPerformersForInstances(loadedInstances);
       }
-    } catch (err) {
+    } catch {
       setError('Failed to load show data');
     } finally {
       setIsLoading(false);
@@ -80,8 +82,6 @@ function ManageShow() {
     const performersData: Record<string, ShowInstancePerformer[]> = {};
 
     for (const instance of instances) {
-      setLoadingPerformers(prev => ({ ...prev, [instance.id]: true }));
-
       const { data, error } = await showsService.getShowInstancePerformers(instance.id);
 
       if (!error && data) {
@@ -89,12 +89,17 @@ function ManageShow() {
       } else {
         performersData[instance.id] = [];
       }
-
-      setLoadingPerformers(prev => ({ ...prev, [instance.id]: false }));
     }
 
     setInstancePerformers(performersData);
     setSavedInstancePerformers(performersData); // Store saved state for rollback
+
+    // Initialize times from loaded performer data
+    const timesData: Record<string, string[]> = {};
+    for (const [instanceId, performers] of Object.entries(performersData)) {
+      timesData[instanceId] = performers.map(p => p.performance_time ?? '8m');
+    }
+    setInstanceTimes(timesData);
   };
 
   const handleCreateInstance = async (e: React.FormEvent) => {
@@ -125,7 +130,7 @@ function ManageShow() {
         setNewInstanceNotes('');
         setError(null);
       }
-    } catch (err) {
+    } catch {
       setError('Failed to create show instance');
     } finally {
       setIsCreating(false);
@@ -174,6 +179,7 @@ function ManageShow() {
         booking_status: 'pending' as const,
         payment_currency: 'USD',
         payment_status: 'unpaid' as const,
+        performance_time: '8m', // Default time for new performers
         notes: undefined,
         invited_at: new Date().toISOString(),
         created_at: new Date().toISOString(),
@@ -184,6 +190,19 @@ function ManageShow() {
     });
 
     setInstancePerformers(prev => ({ ...prev, [instanceId]: performers }));
+
+    // Update instanceTimes to stay in sync with the new performer list
+    const currentTimes = instanceTimes[instanceId] || [];
+    const newTimes = items.map((name, _index) => {
+      const existing = existingPerformers.find(p => p.performer_profile?.stage_name === name);
+      if (existing) {
+        // Keep previous time for existing performers
+        const prevIndex = existingPerformers.indexOf(existing);
+        return currentTimes[prevIndex] ?? existing.performance_time ?? '8m';
+      }
+      return '8m'; // Default time for new performers
+    });
+    setInstanceTimes(prev => ({ ...prev, [instanceId]: newTimes }));
   };
 
   const handleInstanceDirtyChange = (instanceId: string, isDirty: boolean) => {
@@ -194,6 +213,26 @@ function ManageShow() {
       } else {
         newSet.delete(instanceId);
       }
+      return newSet;
+    });
+  };
+
+  const handleInstanceTimesChange = (instanceId: string, times: string[]) => {
+    setInstanceTimes(prev => ({ ...prev, [instanceId]: times }));
+    handleInstanceDirtyChange(instanceId, true);
+  };
+
+  const handleDiscard = (instanceId: string) => {
+    // Revert performers to last saved state
+    const saved = savedInstancePerformers[instanceId] ?? [];
+    setInstancePerformers(prev => ({ ...prev, [instanceId]: saved }));
+    // Revert times to match saved performers
+    const savedTimes = saved.map(p => p.performance_time ?? '8m');
+    setInstanceTimes(prev => ({ ...prev, [instanceId]: savedTimes }));
+    // Clear dirty state
+    setDirtyInstances(prev => {
+      const newSet = new Set(prev);
+      newSet.delete(instanceId);
       return newSet;
     });
   };
@@ -258,13 +297,24 @@ function ManageShow() {
             console.log('Existing performer:', trimmedName, performer.performer_id, 'position:', position);
             currentPerformerIds.add(performer.performer_id);
             
-            // Check if position has changed and update if needed
             const existingPerformer = existingPerformerMap.get(performer.performer_id);
+            const newTime = instanceTimes[instanceId]?.[position] ?? '8m';
+            const updates: Partial<{ position: number; performance_time: string }> = {};
+
+            // Check if position has changed and update if needed
             if (existingPerformer && existingPerformer.position !== position) {
-              console.log(`Updating position for ${trimmedName} from ${existingPerformer.position} to ${position}`);
-              const { error: updateError } = await showsService.updateShowInstancePerformer(performer.id, { position });
+              updates.position = position;
+            }
+
+            // Check if performance_time has changed
+            if (existingPerformer && (existingPerformer.performance_time ?? '8m') !== newTime) {
+              updates.performance_time = newTime;
+            }
+
+            if (Object.keys(updates).length > 0) {
+              const { error: updateError } = await showsService.updateShowInstancePerformer(performer.id, updates);
               if (updateError) {
-                console.error('Failed to update performer position:', updateError);
+                console.error('Failed to update performer:', updateError);
               }
             }
             continue;
@@ -314,6 +364,7 @@ function ManageShow() {
             booking_status: 'pending' as const,
             payment_currency: 'USD',
             payment_status: 'unpaid' as const,
+            performance_time: instanceTimes[instanceId]?.[position] ?? '8m',
           };
 
           console.log('Sending performer data:', JSON.stringify(performerData, null, 2));
@@ -354,6 +405,9 @@ function ManageShow() {
         setInstancePerformers(prev => ({ ...prev, [instanceId]: updatedPerformers }));
         // Update saved state after successful save
         setSavedInstancePerformers(prev => ({ ...prev, [instanceId]: updatedPerformers }));
+        // Update times to reflect saved performance_time values
+        const updatedTimes = updatedPerformers.map(p => p.performance_time ?? '8m');
+        setInstanceTimes(prev => ({ ...prev, [instanceId]: updatedTimes }));
       }
 
       // Clear dirty state after successful save
@@ -477,10 +531,13 @@ function ManageShow() {
                     instance={instance}
                     listItems={performerNames}
                     onListItemsChange={(items) => handleInstanceListChange(instance.id, items)}
+                    listTimes={instanceTimes[instance.id] ?? performers.map(() => '8m')}
+                    onListTimesChange={(times) => handleInstanceTimesChange(instance.id, times)}
                     isDirty={dirtyInstances.has(instance.id)}
                     onDirtyChange={(isDirty) => handleInstanceDirtyChange(instance.id, isDirty)}
                     isSaving={savingInstances.has(instance.id)}
                     onSave={() => handleInstanceSave(instance.id)}
+                    onDiscard={() => handleDiscard(instance.id)}
                     onDelete={handleInstanceDelete}
                   />
                 </Col>

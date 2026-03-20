@@ -49,7 +49,7 @@ jest.mock('~/contexts/role-context', () => ({
 }));
 
 jest.mock('../editable-list', () => ({
-  EditableList: ({ items, onChange, onDirtyStateChange }: any) => (
+  EditableList: ({ items, onChange, onDirtyStateChange, times: _times, onTimesChange: _onTimesChange }: any) => (
     <div data-testid="editable-list">
       <div data-testid="list-items">{items.join(',')}</div>
       <button
@@ -700,6 +700,102 @@ describe('ShowInstanceCard', () => {
       );
 
       expect(screen.getByTestId('list-items')).toHaveTextContent('');
+    });
+  });
+
+  describe('Discard Changes Button', () => {
+    const mockOnDiscard = jest.fn();
+
+    beforeEach(() => {
+      mockOnDiscard.mockClear();
+    });
+
+    it('should not render Discard Changes button when isDirty is false', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={[]}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          onDiscard={mockOnDiscard}
+        />
+      );
+
+      expect(screen.queryByTestId('discard-changes-button')).not.toBeInTheDocument();
+    });
+
+    it('should render Discard Changes button when isDirty is true', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={[]}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={true}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          onDiscard={mockOnDiscard}
+        />
+      );
+
+      expect(screen.getByTestId('discard-changes-button')).toBeInTheDocument();
+    });
+
+    it('should call onDiscard when Discard Changes button is clicked', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={[]}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={true}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          onDiscard={mockOnDiscard}
+        />
+      );
+
+      fireEvent.click(screen.getByTestId('discard-changes-button'));
+      expect(mockOnDiscard).toHaveBeenCalledTimes(1);
+    });
+
+    it('should render both Save Changes and Discard Changes side-by-side when isDirty is true', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={[]}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={true}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          onDiscard={mockOnDiscard}
+        />
+      );
+
+      expect(screen.getByTestId('save-changes-button')).toBeInTheDocument();
+      expect(screen.getByTestId('discard-changes-button')).toBeInTheDocument();
+    });
+
+    it('should not render Discard Changes button at all when isDirty is false', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={[]}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          onDiscard={mockOnDiscard}
+        />
+      );
+
+      expect(screen.queryByTestId('discard-changes-button')).not.toBeInTheDocument();
+      expect(screen.queryByText('Discard Changes')).not.toBeInTheDocument();
     });
   });
 });

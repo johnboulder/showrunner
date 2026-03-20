@@ -9,9 +9,6 @@ export default [
   route('/shows', 'routes/shows/shows.tsx'),
   route('/shows/:showId/manage', 'routes/shows/manage/manage-shows.tsx'),
   route('/profile', 'routes/profile.tsx'),
-  route('/schedule', 'routes/schedule.tsx'),
-  route('/contacts', 'routes/contacts.tsx'),
-  route('/performers', 'routes/performers.tsx'),
   route('/role-demo', 'routes/role-demo.tsx'),
   route('/admin/users', 'routes/admin/users.tsx'),
 ] satisfies RouteConfig;

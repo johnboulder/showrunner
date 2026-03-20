@@ -31,6 +31,7 @@ export interface ShowInstancePerformer {
   payment_currency: string;
   payment_status: 'unpaid' | 'pending' | 'paid' | 'refunded';
   set_duration_minutes?: number;
+  performance_time?: string;
   notes?: string;
   invited_at: string;
   confirmed_at?: string;
@@ -59,6 +60,7 @@ export interface CreateShowInstancePerformerData {
   payment_currency?: string;
   payment_status?: 'unpaid' | 'pending' | 'paid' | 'refunded';
   set_duration_minutes?: number;
+  performance_time?: string;
   notes?: string;
 }
 
