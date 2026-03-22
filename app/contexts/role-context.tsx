@@ -1,11 +1,15 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { roleService, type Role, type Permission, PERMISSIONS } from '~/services/role-service';
+import type { OrgMembership } from '~/types/org-types';
 import { useAuth } from './supabase-auth-context';
 
 interface RoleContextType {
   // Role state
   role: Role;
   isLoading: boolean;
+  
+  // Multi-role: org memberships
+  orgMemberships: OrgMembership[];
   
   // Permission checking
   hasPermission: (permission: Permission) => boolean;
@@ -35,24 +39,59 @@ interface RoleProviderProps {
 
 export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
-  const [role, setRole] = useState<Role>('producer');
+  const [role, setRole] = useState<Role>('performer');
+  const [orgMemberships, setOrgMemberships] = useState<OrgMembership[]>([]);
+  const [isProducer, setIsProducer] = useState(false);
+  const [isPerformer, setIsPerformer] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isModerator, setIsModerator] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Refresh role from service
+  // Refresh role from service using getUserRoles() for multi-role support
   const refreshRole = useCallback(async () => {
     if (!user || !isAuthenticated) {
-      setRole('producer');
+      setRole('performer');
+      setOrgMemberships([]);
+      setIsProducer(false);
+      setIsPerformer(false);
+      setIsAdmin(false);
+      setIsModerator(false);
       setIsLoading(false);
       return;
     }
 
     try {
       setIsLoading(true);
-      const userRole = await roleService.getUserRole(user.id);
-      setRole(userRole);
+      const roleSet = await roleService.getUserRoles(user.id);
+
+      // Set multi-role state
+      setOrgMemberships(roleSet.orgMemberships);
+      setIsProducer(roleSet.isProducer);
+      setIsPerformer(roleSet.isPerformer);
+      setIsAdmin(roleSet.isAdmin);
+      setIsModerator(roleSet.isModerator);
+
+      // Derive backward-compatible single role from the role set
+      // Priority: admin > moderator > first global role > 'performer'
+      if (roleSet.isAdmin) {
+        setRole('admin');
+      } else if (roleSet.isModerator) {
+        setRole('moderator');
+      } else if (roleSet.globalRoles.length > 0) {
+        setRole(roleSet.globalRoles[0]);
+      } else if (roleSet.isProducer) {
+        setRole('performer'); // They have org membership but global role is performer
+      } else {
+        setRole('performer');
+      }
     } catch (error) {
       console.error('Error fetching user role:', error);
-      setRole('producer'); // Default on error
+      setRole('performer');
+      setOrgMemberships([]);
+      setIsProducer(false);
+      setIsPerformer(false);
+      setIsAdmin(false);
+      setIsModerator(false);
     } finally {
       setIsLoading(false);
     }
@@ -65,7 +104,12 @@ export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
     if (isAuthenticated && user) {
       refreshRole();
     } else {
-      setRole('producer');
+      setRole('performer');
+      setOrgMemberships([]);
+      setIsProducer(false);
+      setIsPerformer(false);
+      setIsAdmin(false);
+      setIsModerator(false);
       setIsLoading(false);
     }
   }, [isAuthenticated, user, authLoading, refreshRole]);
@@ -77,12 +121,14 @@ export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
     const subscription = roleService.subscribeToRoleChanges(user.id, (newRole: Role) => {
       console.log('Role changed via real-time subscription:', newRole);
       setRole(newRole);
+      // Trigger a full refresh to update org memberships and booleans
+      refreshRole();
     });
 
     return () => {
       subscription.unsubscribe();
     };
-  }, [user, isAuthenticated]);
+  }, [user, isAuthenticated, refreshRole]);
 
   // Permission checking functions
   const hasPermission = useCallback((permission: Permission): boolean => {
@@ -130,16 +176,15 @@ export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
     }
   }, []);
 
-  // Computed role booleans for convenience
-  const isAdmin = role === 'admin';
-  const isModerator = role === 'moderator';
-  const isProducer = role === 'producer';
-  const isPerformer = role === 'performer';
+  // Role booleans are managed as state via getUserRoles()
 
   const value: RoleContextType = {
     // State
     role,
     isLoading: isLoading || authLoading,
+    
+    // Multi-role
+    orgMemberships,
     
     // Permission checking
     hasPermission,

@@ -2,12 +2,19 @@ import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootst
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../contexts/supabase-auth-context';
 import { useRole, PERMISSIONS } from '../contexts/role-context';
+import { OrgSwitcher } from './org-switcher';
 import React from 'react';
+
+const getShowsNavTarget = (isProducer: boolean, isPerformer: boolean): string => {
+  if (isProducer && !isPerformer) return '/shows/producing';
+  if (isPerformer && !isProducer) return '/shows/performing';
+  return '/shows';
+};
 
 export function NavBar() {
   const location = useLocation();
   const { user, isAuthenticated, signOut, isLoading } = useAuth();
-  const { role, hasPermission, isAdmin, isModerator } = useRole();
+  const { role, hasPermission, isAdmin, isModerator, isProducer, isPerformer } = useRole();
 
   // Control collapse/expand to avoid Tailwind .collapse conflicts
   const [expanded, setExpanded] = React.useState<boolean>(false);
@@ -56,9 +63,16 @@ export function NavBar() {
         <Navbar.Collapse id="basic-navbar-nav">
           {isAuthenticated && (
             <Nav className="me-auto">
-              <Nav.Link as={Link} to="/shows" active={location.pathname === '/shows'} onClick={closeMenu}>
-                Shows
-              </Nav.Link>
+              {isProducer && isPerformer ? (
+                <NavDropdown title="Shows" id="shows-nav-dropdown" active={location.pathname.startsWith('/shows')}>
+                  <NavDropdown.Item as={Link} to="/shows/producing" onClick={closeMenu}>Producing</NavDropdown.Item>
+                  <NavDropdown.Item as={Link} to="/shows/performing" onClick={closeMenu}>Performing</NavDropdown.Item>
+                </NavDropdown>
+              ) : (
+                <Nav.Link as={Link} to={getShowsNavTarget(isProducer, isPerformer)} active={location.pathname.startsWith('/shows')} onClick={closeMenu}>
+                  Shows
+                </Nav.Link>
+              )}
               
               {/* Role-based navigation items */}
               {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
@@ -80,6 +94,11 @@ export function NavBar() {
           <Nav className="ms-auto">
             {isAuthenticated ? (
               <>
+                {/* Org switcher */}
+                <Nav className="me-3 align-items-center">
+                  <OrgSwitcher />
+                </Nav>
+                
                 {/* Role badge */}
                 <Nav className="me-3 align-items-center">
                   <Badge bg={getRoleVariant()} className="me-2">

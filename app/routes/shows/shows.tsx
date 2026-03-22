@@ -1,186 +1,45 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner } from 'react-bootstrap';
+import React from 'react';
+import { Link } from 'react-router';
+import { Container, Row, Col, Card } from 'react-bootstrap';
 import { ProtectedRoute } from '../../components/protected-route';
-import { showsService, type Show } from '~/services/shows-service';
 
 export const meta = () => {
   return [{ title: 'Shows - Showrunner' }, { name: 'description', content: 'Manage your shows' }];
 };
 
 function Shows() {
-  const [shows, setShows] = useState<Show[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
-  const [newShowTitle, setNewShowTitle] = useState('');
-  const [newShowDescription, setNewShowDescription] = useState('');
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    loadShows();
-  }, []);
-
-  const loadShows = async () => {
-    try {
-      setIsLoading(true);
-      const { data, error } = await showsService.getShows();
-      if (error) {
-        setError(error.message);
-      } else {
-        setShows(data || []);
-      }
-    } catch (err) {
-      setError('Failed to load shows');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleCreateShow = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newShowTitle.trim()) return;
-
-    try {
-      setIsCreating(true);
-      const { data, error } = await showsService.createShow({
-        title: newShowTitle.trim(),
-        description: newShowDescription.trim() || undefined,
-      });
-
-      if (error) {
-        setError(error.message);
-      } else {
-        setShows([data!, ...shows]);
-        setShowCreateModal(false);
-        setNewShowTitle('');
-        setNewShowDescription('');
-        setError(null);
-      }
-    } catch (err) {
-      setError('Failed to create show');
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  const handleShowClick = (showId: string) => {
-    navigate(`/shows/${showId}/manage`);
-  };
-
-  if (isLoading) {
-    return (
-      <ProtectedRoute>
-        <Container className="mt-4 text-center">
-          <Spinner animation="border" role="status" />
-          <p className="mt-2">Loading shows...</p>
-        </Container>
-      </ProtectedRoute>
-    );
-  }
-
   return (
     <ProtectedRoute>
       <Container className="mt-4">
-        <div className="d-flex justify-content-between align-items-center mb-4">
-          <h1>My Shows</h1>
-          <Button 
-            variant="primary" 
-            onClick={() => setShowCreateModal(true)}
-            size="lg"
-          >
-            + Create New Show
-          </Button>
-        </div>
-
-        {error && (
-          <Alert variant="danger" onClose={() => setError(null)} dismissible>
-            {error}
-          </Alert>
-        )}
-
-        {shows.length === 0 ? (
-          <div className="text-center py-5">
-            <h3 className="text-muted mb-4">No shows created yet</h3>
-            <p className="text-muted mb-4">
-              Create your first show to start managing show instances and scheduling.
-            </p>
-          </div>
-        ) : (
-          <Row>
-            {shows.map((show) => (
-              <Col key={show.id} md={6} lg={4} className="mb-4">
-                <Card 
-                  className="h-100 show-card" 
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => handleShowClick(show.id)}
-                >
-                  <Card.Body className="d-flex flex-column">
-                    <Card.Title className="mb-3">{show.title}</Card.Title>
-                    {show.description && (
-                      <Card.Text className="text-muted flex-grow-1">
-                        {show.description}
-                      </Card.Text>
-                    )}
-                    <div className="mt-auto">
-                      <small className="text-muted">
-                        Created: {new Date(show.created_at).toLocaleDateString()}
-                      </small>
-                    </div>
-                  </Card.Body>
-                </Card>
-              </Col>
-            ))}
-          </Row>
-        )}
-
-        {/* Create Show Modal */}
-        <Modal show={showCreateModal} onHide={() => setShowCreateModal(false)}>
-          <Modal.Header closeButton>
-            <Modal.Title>Create New Show</Modal.Title>
-          </Modal.Header>
-          <Form onSubmit={handleCreateShow}>
-            <Modal.Body>
-              <Form.Group className="mb-3">
-                <Form.Label>Show Title *</Form.Label>
-                <Form.Control
-                  type="text"
-                  placeholder="Enter show title"
-                  value={newShowTitle}
-                  onChange={(e) => setNewShowTitle(e.target.value)}
-                  required
-                />
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label>Description (Optional)</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={3}
-                  placeholder="Enter show description"
-                  value={newShowDescription}
-                  onChange={(e) => setNewShowDescription(e.target.value)}
-                />
-              </Form.Group>
-            </Modal.Body>
-            <Modal.Footer>
-              <Button 
-                variant="secondary" 
-                onClick={() => setShowCreateModal(false)}
-                disabled={isCreating}
-              >
-                Cancel
-              </Button>
-              <Button 
-                variant="primary" 
-                type="submit"
-                disabled={isCreating || !newShowTitle.trim()}
-              >
-                {isCreating ? 'Creating...' : 'Create Show'}
-              </Button>
-            </Modal.Footer>
-          </Form>
-        </Modal>
+        <h1 className="mb-4">Shows</h1>
+        <Row>
+          <Col md={6} className="mb-4">
+            <Card className="h-100">
+              <Card.Body className="d-flex flex-column">
+                <Card.Title>Producing</Card.Title>
+                <Card.Text className="text-muted flex-grow-1">
+                  Manage shows you produce — create, schedule, and coordinate performers.
+                </Card.Text>
+                <Link to="/shows/producing" className="btn btn-primary mt-auto">
+                  Producing
+                </Link>
+              </Card.Body>
+            </Card>
+          </Col>
+          <Col md={6} className="mb-4">
+            <Card className="h-100">
+              <Card.Body className="d-flex flex-column">
+                <Card.Title>Performing</Card.Title>
+                <Card.Text className="text-muted flex-grow-1">
+                  View shows you&apos;re performing in — upcoming gigs, confirmations, and schedules.
+                </Card.Text>
+                <Link to="/shows/performing" className="btn btn-success mt-auto">
+                  Performing
+                </Link>
+              </Card.Body>
+            </Card>
+          </Col>
+        </Row>
       </Container>
     </ProtectedRoute>
   );

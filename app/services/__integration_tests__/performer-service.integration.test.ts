@@ -92,13 +92,35 @@ async function signInAsUser(
     let adminClient: SupabaseClient;
     let service: PerformerService;
     let testUserId: string;
+    let testOrgId: string;
 
     beforeAll(async () => {
       adminClient = makeAdminClient();
 
-      // Create a test user; the DB trigger assigns them the 'producer' role automatically.
+      // Create a test user; the DB trigger assigns them the 'performer' role automatically.
       const { user, email, password } = await createTestUser(adminClient);
       testUserId = user.id;
+
+      // Create a test organization and add the user as a member so that the
+      // RLS INSERT policy on performer_profiles (requires org membership) is satisfied.
+      const { data: orgData, error: orgError } = await adminClient
+        .from('organizations')
+        .insert({ name: `${TEST_PREFIX}org`, description: 'Integration test org', created_by: testUserId })
+        .select('id')
+        .single();
+
+      if (orgError) {
+        throw new Error(`Failed to create test org: ${orgError.message}`);
+      }
+      testOrgId = orgData.id;
+
+      const { error: memberError } = await adminClient
+        .from('organization_members')
+        .insert({ org_id: testOrgId, user_id: testUserId, role: 'producer-admin' });
+
+      if (memberError) {
+        throw new Error(`Failed to add user to test org: ${memberError.message}`);
+      }
 
       // Create the user's own performer profile directly via admin client so
       // they fall into the "already has a profile" branch of findOrCreatePerformerByName.
@@ -132,6 +154,18 @@ async function signInAsUser(
         .from('performer_profiles')
         .delete()
         .ilike('stage_name', `${TEST_PREFIX}%`);
+
+      // Clean up org membership and org
+      if (testOrgId) {
+        await adminClient
+          .from('organization_members')
+          .delete()
+          .eq('org_id', testOrgId);
+        await adminClient
+          .from('organizations')
+          .delete()
+          .eq('id', testOrgId);
+      }
 
       // Delete the test user (cascades through auth but NOT performer_profiles
       // now that the FK is nullable/relaxed — so the explicit delete above is needed)

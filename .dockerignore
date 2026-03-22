@@ -2,3 +2,9 @@
 build
 node_modules
 README.md
+.git
+coverage
+*.log
+.env*
+Dockerfile*
+.dockerignore

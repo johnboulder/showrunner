@@ -18,7 +18,8 @@ import { showsService, type Show, type ShowInstance, type CreateShowData, type C
 // Test data factories
 const createMockShow = (overrides: Partial<Show> = {}): Show => ({
   id: 'show-123',
-  user_id: 'user-456',
+  created_by: 'user-456',
+  org_id: 'org-1',
   title: 'Test Show',
   description: 'A test show description',
   created_at: '2023-01-01T00:00:00Z',
@@ -29,7 +30,7 @@ const createMockShow = (overrides: Partial<Show> = {}): Show => ({
 const createMockShowInstance = (overrides: Partial<ShowInstance> = {}): ShowInstance => ({
   id: 'instance-123',
   show_id: 'show-123',
-  user_id: 'user-456',
+  created_by: 'user-456',
   show_date: '2023-12-25T19:00:00Z',
   notes: 'Holiday special show',
   created_at: '2023-01-01T00:00:00Z',
@@ -147,7 +148,8 @@ describe('ShowsService', () => {
       it('should create a new show with authenticated user', async () => {
         const createData: CreateShowData = {
           title: 'New Show',
-          description: 'A brand new show'
+          description: 'A brand new show',
+          org_id: 'org-1'
         };
 
         const mockCreatedShow = createMockShow(createData);
@@ -165,7 +167,7 @@ describe('ShowsService', () => {
         expect(mockFrom).toHaveBeenCalledWith('shows');
         expect(mockInsert).toHaveBeenCalledWith([{
           ...createData,
-          user_id: 'user-456'
+          created_by: 'user-456'
         }]);
         expect(mockSelect).toHaveBeenCalled();
         expect(mockSingle).toHaveBeenCalled();
@@ -182,7 +184,8 @@ describe('ShowsService', () => {
 
         const createData: CreateShowData = {
           title: 'New Show',
-          description: 'A brand new show'
+          description: 'A brand new show',
+          org_id: 'org-1'
         };
 
         const result = await showsService.createShow(createData);
@@ -196,7 +199,8 @@ describe('ShowsService', () => {
 
       it('should handle database errors during show creation', async () => {
         const createData: CreateShowData = {
-          title: 'New Show'
+          title: 'New Show',
+          org_id: 'org-1'
         };
 
         const mockError = { message: 'Unique constraint violation' };
@@ -217,7 +221,8 @@ describe('ShowsService', () => {
 
       it('should create show without description', async () => {
         const createData: CreateShowData = {
-          title: 'Show Without Description'
+          title: 'Show Without Description',
+          org_id: 'org-1'
         };
 
         const mockCreatedShow = createMockShow({
@@ -236,7 +241,8 @@ describe('ShowsService', () => {
 
         expect(mockInsert).toHaveBeenCalledWith([{
           title: 'Show Without Description',
-          user_id: 'user-456'
+          org_id: 'org-1',
+          created_by: 'user-456'
         }]);
         expect(result.data).toEqual(mockCreatedShow);
       });
@@ -245,7 +251,8 @@ describe('ShowsService', () => {
         mockSupabase.auth.getUser.mockRejectedValueOnce(new Error('Auth service unavailable'));
 
         const createData: CreateShowData = {
-          title: 'New Show'
+          title: 'New Show',
+          org_id: 'org-1'
         };
 
         await expect(showsService.createShow(createData)).rejects.toThrow('Auth service unavailable');
@@ -483,7 +490,7 @@ describe('ShowsService', () => {
         expect(mockFrom).toHaveBeenCalledWith('show_instances');
         expect(mockInsert).toHaveBeenCalledWith([{
           ...createData,
-          user_id: 'user-456'
+          created_by: 'user-456'
         }]);
         expect(result).toEqual({
           data: mockCreatedInstance,
@@ -514,7 +521,7 @@ describe('ShowsService', () => {
         expect(mockInsert).toHaveBeenCalledWith([{
           show_id: 'show-123',
           show_date: '2023-12-25T19:00:00Z',
-          user_id: 'user-456'
+          created_by: 'user-456'
         }]);
         expect(result.data).toEqual(mockCreatedInstance);
       });
@@ -675,7 +682,8 @@ describe('ShowsService', () => {
     it('should handle malformed show data gracefully', async () => {
       const createData: CreateShowData = {
         title: '', // Empty title
-        description: 'A' // Very short description
+        description: 'A', // Very short description
+        org_id: 'org-1'
       };
 
       // Service should still attempt to create, database will handle validation
@@ -778,6 +786,75 @@ describe('ShowsService', () => {
         mockSelect.mockReturnValue({ single: mockSingle });
 
         const result = await showsService.addPerformerToShowInstance(performerData);
+        expect(result.error).toBeNull();
+      });
+    });
+  });
+
+  // --- T014: Org-scoped show operations ---
+
+  describe('Org-Scoped Shows', () => {
+    describe('getShows with orgId', () => {
+      it('should filter shows by org_id', async () => {
+        const mockShows = [
+          createMockShow({ id: 'show-1', title: 'Org Show 1' }),
+          createMockShow({ id: 'show-2', title: 'Org Show 2' }),
+        ];
+
+        mockOrder.mockResolvedValueOnce({ data: mockShows, error: null });
+        mockEq.mockReturnValue({ order: mockOrder });
+        mockSelect.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.getShows('org-123');
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockEq).toHaveBeenCalledWith('org_id', 'org-123');
+        expect(result.data).toEqual(mockShows);
+        expect(result.error).toBeNull();
+      });
+
+      it('should return empty array when org has no shows', async () => {
+        mockOrder.mockResolvedValueOnce({ data: [], error: null });
+        mockEq.mockReturnValue({ order: mockOrder });
+        mockSelect.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.getShows('empty-org');
+
+        expect(result.data).toEqual([]);
+        expect(result.error).toBeNull();
+      });
+    });
+
+    describe('createShow with org_id', () => {
+      it('should create a show with org_id', async () => {
+        const mockUser = createMockUser();
+        mockSupabase.auth.getUser.mockResolvedValueOnce({
+          data: { user: mockUser },
+          error: null,
+        });
+
+        const mockNewShow = createMockShow({ id: 'new-show', title: 'Org Show' });
+        mockSingle.mockResolvedValueOnce({ data: mockNewShow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockInsert.mockReturnValue({ select: mockSelect });
+        mockFrom.mockReturnValue({ insert: mockInsert });
+
+        const result = await showsService.createShow({
+          title: 'Org Show',
+          description: 'A show',
+          org_id: 'org-123',
+        });
+
+        expect(mockInsert).toHaveBeenCalledWith([
+          expect.objectContaining({
+            title: 'Org Show',
+            description: 'A show',
+            org_id: 'org-123',
+          }),
+        ]);
+        expect(result.data).toEqual(mockNewShow);
         expect(result.error).toBeNull();
       });
     });

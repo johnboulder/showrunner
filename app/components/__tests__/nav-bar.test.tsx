@@ -2,7 +2,7 @@
 // Tests written first, implementation follows
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { NavBar } from '../nav-bar';
@@ -51,6 +51,10 @@ jest.mock('../../contexts/role-context', () => ({
     SHOW_MANAGE_ALL: { resource: 'shows', action: 'manage', scope: 'all' },
     PERFORMER_PROFILES_MANAGE: { resource: 'performer-profiles', action: 'manage' }
   }
+}));
+
+jest.mock('../../contexts/org-context', () => ({
+  useOrg: () => ({ activeOrg: null, organizations: [], setActiveOrg: jest.fn(), isLoading: false }),
 }));
 
 // Mock console.error for sign out error testing
@@ -719,6 +723,82 @@ describe('NavBar Component', () => {
       );
 
       expect(screen.queryByText('Performers')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Role-Aware Shows Navigation (US3)', () => {
+    it('should render Shows dropdown for dual-role users', async () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+      mockRole.isProducer = true;
+      mockRole.isPerformer = true;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      // Should have a dropdown, not a direct link
+      const showsDropdown = screen.getByText('Shows');
+      expect(showsDropdown).toBeInTheDocument();
+      // Click to open dropdown
+      await act(async () => {
+        showsDropdown.click();
+      });
+      await waitFor(() => {
+        expect(screen.getByText('Producing')).toBeInTheDocument();
+        expect(screen.getByText('Performing')).toBeInTheDocument();
+      });
+    });
+
+    it('should render direct link to /shows/producing for producer-only users', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+      mockRole.isProducer = true;
+      mockRole.isPerformer = false;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const showsLink = screen.getByText('Shows');
+      expect(showsLink.closest('a')).toHaveAttribute('href', '/shows/producing');
+    });
+
+    it('should render direct link to /shows/performing for performer-only users', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+      mockRole.isProducer = false;
+      mockRole.isPerformer = true;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const showsLink = screen.getByText('Shows');
+      expect(showsLink.closest('a')).toHaveAttribute('href', '/shows/performing');
+    });
+
+    it('should render link to /shows landing page for admin/no-role users', () => {
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'user-123', email: 'test@example.com' };
+      mockRole.isProducer = false;
+      mockRole.isPerformer = false;
+      mockRole.isAdmin = true;
+
+      render(
+        <TestWrapper>
+          <NavBar />
+        </TestWrapper>
+      );
+
+      const showsLink = screen.getByText('Shows');
+      expect(showsLink.closest('a')).toHaveAttribute('href', '/shows');
     });
   });
 });
