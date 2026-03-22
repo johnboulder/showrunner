@@ -2,12 +2,19 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ShowInstanceCard } from '../show-instance-card';
 import { showsService } from '~/services/shows-service';
-import type { ShowInstance } from '~/services/shows-service';
+import { contactLogService } from '~/services/contact-log-service';
+import type { ShowInstance, ShowInstancePerformer } from '~/services/shows-service';
 
 // Mock the services and contexts
 jest.mock('~/services/shows-service', () => ({
   showsService: {
     deleteShowInstance: jest.fn(),
+  },
+}));
+
+jest.mock('~/services/contact-log-service', () => ({
+  contactLogService: {
+    sendConfirmationRequest: jest.fn(),
   },
 }));
 
@@ -76,7 +83,7 @@ describe('ShowInstanceCard', () => {
   const mockShowInstance: ShowInstance = {
     id: 'show-1',
     show_id: 'parent-show-1',
-    user_id: 'user-1',
+    created_by: 'user-1',
     show_date: '2026-02-15T19:30:00.000Z',
     notes: 'Test show notes',
     created_at: '2026-01-01T10:00:00.000Z',
@@ -796,6 +803,438 @@ describe('ShowInstanceCard', () => {
 
       expect(screen.queryByTestId('discard-changes-button')).not.toBeInTheDocument();
       expect(screen.queryByText('Discard Changes')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Performer Status Badges (US4)', () => {
+    const makePerformer = (overrides: Partial<ShowInstancePerformer> = {}): ShowInstancePerformer => ({
+      id: 'perf-1',
+      show_instance_id: 'show-1',
+      performer_id: 'performer-1',
+      position: 0,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      invited_at: '2026-01-01T00:00:00.000Z',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      performer_profile: {
+        id: 'performer-1',
+        user_id: 'user-2',
+        stage_name: 'Comic One',
+        specialties: [],
+      },
+      ...overrides,
+    });
+
+    it('should render status badges when instance has performers', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ id: 'p1', booking_status: 'confirmed', performer_profile: { id: 'pp1', user_id: 'u1', stage_name: 'Comic One', specialties: [] } }),
+          makePerformer({ id: 'p2', booking_status: 'pending', performer_profile: { id: 'pp2', user_id: 'u2', stage_name: 'Comic Two', specialties: [] } }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One', 'Comic Two']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+        />
+      );
+
+      expect(screen.getByText('Confirmed')).toBeInTheDocument();
+      expect(screen.getByText('Pending')).toBeInTheDocument();
+    });
+
+    it('should render Unavailable badge for declined performers', () => {
+      const instanceWithDeclined: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ booking_status: 'declined' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithDeclined}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+        />
+      );
+
+      expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    });
+
+    it('should not render performer badges section when no performers exist', () => {
+      render(
+        <ShowInstanceCard
+          instance={mockShowInstance}
+          listItems={['Item 1']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+        />
+      );
+
+      expect(screen.queryByTestId('performer-badges')).not.toBeInTheDocument();
+    });
+
+    it('should display performer stage name alongside their badge', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ booking_status: 'confirmed', performer_profile: { id: 'pp1', user_id: 'u1', stage_name: 'Funny McFunnerson', specialties: [] } }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Funny McFunnerson']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+        />
+      );
+
+      const badgesSection = screen.getByTestId('performer-badges');
+      expect(badgesSection).toHaveTextContent('Funny McFunnerson');
+      expect(badgesSection).toHaveTextContent('Confirmed');
+    });
+  });
+
+  describe('Contact Tracking Display (US5)', () => {
+    const makePerformer = (overrides: Partial<ShowInstancePerformer> = {}): ShowInstancePerformer => ({
+      id: 'perf-1',
+      show_instance_id: 'show-1',
+      performer_id: 'performer-1',
+      position: 0,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      invited_at: '2026-01-01T00:00:00.000Z',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      performer_profile: {
+        id: 'performer-1',
+        user_id: 'user-2',
+        stage_name: 'Comic One',
+        specialties: [],
+      },
+      ...overrides,
+    });
+
+    it('should display "Contacted" indicator when performer has contact summaries', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[{
+            performer_id: 'perf-1',
+            show_instance_id: 'show-1',
+            last_contacted_at: '2026-01-15T10:30:00Z',
+            last_contact_type: 'email',
+            last_message_type: 'confirmation_request',
+            total_contacts: 2,
+          }]}
+        />
+      );
+
+      expect(screen.getByText(/contacted/i)).toBeInTheDocument();
+      expect(screen.getByText(/email/i)).toBeInTheDocument();
+    });
+
+    it('should display "Not Contacted" when performer has no contact summaries', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[]}
+        />
+      );
+
+      expect(screen.getByText(/not contacted/i)).toBeInTheDocument();
+    });
+
+    it('should display contact method and timestamp for contacted performers', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'confirmed' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[{
+            performer_id: 'perf-1',
+            show_instance_id: 'show-1',
+            last_contacted_at: '2026-01-15T10:30:00Z',
+            last_contact_type: 'sms',
+            last_message_type: 'reminder',
+            total_contacts: 1,
+          }]}
+        />
+      );
+
+      expect(screen.getByText(/sms/i)).toBeInTheDocument();
+      expect(screen.getByText(/1\/15\/2026/)).toBeInTheDocument();
+    });
+
+    it('should not render contact tracking when contactSummaries prop is not provided', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+        />
+      );
+
+      expect(screen.queryByText(/not contacted/i)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Send Confirmation Button (US6)', () => {
+    const makePerformer = (overrides: Partial<ShowInstancePerformer> = {}): ShowInstancePerformer => ({
+      id: 'perf-1',
+      show_instance_id: 'show-1',
+      performer_id: 'performer-1',
+      position: 0,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      invited_at: '2026-01-01T00:00:00.000Z',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      performer_profile: {
+        id: 'performer-1',
+        user_id: 'user-2',
+        stage_name: 'Comic One',
+        specialties: [],
+      },
+      ...overrides,
+    });
+
+    it('should render "Send Confirmation" button for each performer when contactSummaries is provided', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[]}
+        />
+      );
+
+      expect(screen.getByRole('button', { name: /send confirmation/i })).toBeInTheDocument();
+    });
+
+    it('should render "Resend Confirmation" when performer already has a confirmation contact', () => {
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[{
+            performer_id: 'perf-1',
+            show_instance_id: 'show-1',
+            last_contacted_at: '2026-01-15T10:30:00Z',
+            last_contact_type: 'email',
+            last_message_type: 'confirmation_request',
+            total_contacts: 1,
+          }]}
+        />
+      );
+
+      expect(screen.getByRole('button', { name: /resend confirmation/i })).toBeInTheDocument();
+    });
+
+    it('should call sendConfirmationRequest when button is clicked', async () => {
+      const mockLog = {
+        id: 'log-1',
+        show_instance_id: 'show-1',
+        performer_id: 'perf-1',
+        contacted_by: 'user-1',
+        contact_type: 'email',
+        message_type: 'confirmation_request',
+        created_at: '2026-01-20T10:00:00Z',
+      };
+      (contactLogService.sendConfirmationRequest as jest.Mock).mockResolvedValue({ data: mockLog, error: null });
+
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[]}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /send confirmation/i }));
+
+      await waitFor(() => {
+        expect(contactLogService.sendConfirmationRequest).toHaveBeenCalledWith('show-1', 'perf-1');
+      });
+    });
+
+    it('should update button to "Resend Confirmation" after successful send', async () => {
+      const mockLog = {
+        id: 'log-1',
+        show_instance_id: 'show-1',
+        performer_id: 'perf-1',
+        contacted_by: 'user-1',
+        contact_type: 'email',
+        message_type: 'confirmation_request',
+        created_at: '2026-01-20T10:00:00Z',
+      };
+      (contactLogService.sendConfirmationRequest as jest.Mock).mockResolvedValue({ data: mockLog, error: null });
+
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[]}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /send confirmation/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /resend confirmation/i })).toBeInTheDocument();
+      });
+    });
+
+    it('should show error alert when sendConfirmationRequest fails', async () => {
+      (contactLogService.sendConfirmationRequest as jest.Mock).mockResolvedValue({
+        data: null,
+        error: { message: 'Failed to send' },
+      });
+
+      const instanceWithPerformers: ShowInstance = {
+        ...mockShowInstance,
+        performers: [
+          makePerformer({ performer_id: 'perf-1', booking_status: 'pending' }),
+        ],
+      };
+
+      render(
+        <ShowInstanceCard
+          instance={instanceWithPerformers}
+          listItems={['Comic One']}
+          onListItemsChange={mockOnListItemsChange}
+          isDirty={false}
+          onDirtyChange={mockOnDirtyChange}
+          isSaving={false}
+          onSave={mockOnSave}
+          contactSummaries={[]}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /send confirmation/i }));
+
+      await waitFor(() => {
+        expect(window.alert).toHaveBeenCalledWith('Failed to send confirmation: Failed to send');
+      });
     });
   });
 });

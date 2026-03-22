@@ -4,6 +4,7 @@ import { Container, Row, Col, Button, Modal, Form, Alert, Spinner, Breadcrumb } 
 import { ProtectedRoute } from '../../../components/protected-route';
 import { showsService, type Show, type ShowInstance, type ShowInstancePerformer } from '~/services/shows-service';
 import { performerService } from '~/services/performer-service';
+import { contactLogService, type PerformerContactSummary } from '~/services/contact-log-service';
 import { ShowInstanceCard } from './components/show-instance-card';
 
 export const meta = () => {
@@ -32,6 +33,9 @@ function ManageShow() {
 
   // Track performance times for each instance (parallel array to instancePerformers)
   const [instanceTimes, setInstanceTimes] = useState<Record<string, string[]>>({});
+
+  // Track contact summaries for each instance
+  const [instanceContactSummaries, setInstanceContactSummaries] = useState<Record<string, PerformerContactSummary[]>>({});
 
   useEffect(() => {
     if (showId) {
@@ -80,19 +84,21 @@ function ManageShow() {
 
   const loadPerformersForInstances = async (instances: ShowInstance[]) => {
     const performersData: Record<string, ShowInstancePerformer[]> = {};
+    const contactData: Record<string, PerformerContactSummary[]> = {};
 
     for (const instance of instances) {
-      const { data, error } = await showsService.getShowInstancePerformers(instance.id);
+      const [performerResult, contactResult] = await Promise.all([
+        showsService.getShowInstancePerformers(instance.id),
+        contactLogService.getContactSummaries(instance.id),
+      ]);
 
-      if (!error && data) {
-        performersData[instance.id] = data;
-      } else {
-        performersData[instance.id] = [];
-      }
+      performersData[instance.id] = (!performerResult.error && performerResult.data) ? performerResult.data : [];
+      contactData[instance.id] = (!contactResult.error && contactResult.data) ? contactResult.data : [];
     }
 
     setInstancePerformers(performersData);
     setSavedInstancePerformers(performersData); // Store saved state for rollback
+    setInstanceContactSummaries(contactData);
 
     // Initialize times from loaded performer data
     const timesData: Record<string, string[]> = {};
@@ -539,6 +545,7 @@ function ManageShow() {
                     onSave={() => handleInstanceSave(instance.id)}
                     onDiscard={() => handleDiscard(instance.id)}
                     onDelete={handleInstanceDelete}
+                    contactSummaries={instanceContactSummaries[instance.id]}
                   />
                 </Col>
               );

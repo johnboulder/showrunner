@@ -93,7 +93,7 @@ function setupTableMocks(tableQueues: Record<string, any[]>) {
 // --- Fixtures ---
 const TEST_SHOW = {
   id: 'test-show-id',
-  user_id: 'user-1',
+  created_by: 'user-1',
   title: 'Test Show',
   description: 'A test show for testing',
   created_at: '2023-01-01T00:00:00.000Z',
@@ -103,7 +103,7 @@ const TEST_SHOW = {
 const TEST_INSTANCE = {
   id: 'instance-1',
   show_id: 'test-show-id',
-  user_id: 'user-1',
+  created_by: 'user-1',
   show_date: '2023-12-25T19:00:00.000Z',
   notes: 'Christmas show',
   created_at: '2023-01-01T00:00:00.000Z',

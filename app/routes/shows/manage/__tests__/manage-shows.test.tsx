@@ -22,6 +22,14 @@ jest.mock('~/services/performer-service', () => ({
   }
 }));
 
+// Mock the contact log service
+jest.mock('~/services/contact-log-service', () => ({
+  contactLogService: {
+    getContactSummaries: jest.fn().mockResolvedValue({ data: [], error: null }),
+    sendConfirmationRequest: jest.fn(),
+  }
+}));
+
 // Get reference to the mocked performer service for use in tests
 const { performerService } = require('~/services/performer-service');
 
@@ -90,7 +98,7 @@ describe('ManageShow Route', () => {
     mockShowsService.getShows.mockResolvedValue({
       data: [{
         id: 'test-show-id',
-        user_id: 'user-1',
+        created_by: 'user-1',
         title: 'Test Show',
         description: 'A test show for testing',
         created_at: '2023-01-01T00:00:00.000Z',
@@ -103,7 +111,7 @@ describe('ManageShow Route', () => {
       data: [{
         id: 'instance-1',
         show_id: 'test-show-id',
-        user_id: 'user-1',
+        created_by: 'user-1',
         show_date: '2023-12-25T19:00:00.000Z',
         notes: 'Christmas show',
         created_at: '2023-01-01T00:00:00.000Z',
@@ -116,7 +124,7 @@ describe('ManageShow Route', () => {
       data: {
         id: 'new-instance',
         show_id: 'test-show-id',
-        user_id: 'user-1',
+        created_by: 'user-1',
         show_date: '2023-12-31T20:00:00.000Z',
         notes: 'New Year show',
         created_at: '2023-01-01T00:00:00.000Z',
@@ -369,7 +377,7 @@ describe('ManageShow Route', () => {
           data: {
             id: 'new-instance',
             show_id: 'test-show-id',
-            user_id: 'user-1',
+            created_by: 'user-1',
             show_date: '2023-12-31T20:00:00.000Z',
             notes: 'New Year show',
             created_at: '2023-01-01T00:00:00.000Z',
@@ -561,7 +569,7 @@ describe('ManageShow Route', () => {
         data: [{
           id: 'instance-1',
           show_id: 'test-show-id',
-          user_id: 'user-1',
+          created_by: 'user-1',
           show_date: '2023-01-15T14:30:00.000Z',
           notes: 'Afternoon show',
           created_at: '2023-01-01T00:00:00.000Z',
@@ -868,7 +876,7 @@ describe('ManageShow Route', () => {
           {
             id: 'instance-1',
             show_id: 'test-show-id',
-            user_id: 'user-1',
+            created_by: 'user-1',
             show_date: '2023-12-25T19:00:00.000Z',
             notes: 'Christmas show',
             created_at: '2023-01-01T00:00:00.000Z',
@@ -877,7 +885,7 @@ describe('ManageShow Route', () => {
           {
             id: 'instance-2',
             show_id: 'test-show-id',
-            user_id: 'user-1',
+            created_by: 'user-1',
             show_date: '2023-12-31T20:00:00.000Z',
             notes: 'New Year show',
             created_at: '2023-01-01T00:00:00.000Z',

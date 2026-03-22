@@ -400,4 +400,332 @@ describe('RoleService', () => {
       expect(PERMISSIONS.NOTIFICATIONS_SEND).toEqual({ resource: 'notifications', action: 'send' });
     });
   });
+
+  // ================================================
+  // Multi-role support tests (006-org-producer-roles)
+  // ================================================
+
+  describe('getUserRoles Method', () => {
+    describe('when user is not authenticated', () => {
+      it('should return empty role set', async () => {
+        mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+
+        const roles = await roleService.getUserRoles();
+
+        expect(roles.globalRoles).toEqual([]);
+        expect(roles.orgMemberships).toEqual([]);
+        expect(roles.isProducer).toBe(false);
+        expect(roles.isPerformer).toBe(false);
+        expect(roles.isAdmin).toBe(false);
+        expect(roles.isModerator).toBe(false);
+      });
+    });
+
+    describe('when user has global roles only', () => {
+      const mockUserId = 'global-roles-user';
+
+      beforeEach(() => {
+        mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: mockUserId } }, error: null });
+      });
+
+      it('should return performer global role with isPerformer true', async () => {
+        // First from() call for user_roles returns performer
+        const userRolesQuery = {
+          select: jest.fn().mockReturnThis(),
+          eq: jest.fn().mockReturnThis(),
+          single: jest.fn(),
+        };
+        userRolesQuery.eq.mockReturnThis();
+        // For user_roles query, resolve with array result (no single())
+        const orgMembersQuery = {
+          select: jest.fn().mockReturnThis(),
+          eq: jest.fn().mockReturnThis(),
+          single: jest.fn(),
+        };
+        orgMembersQuery.eq.mockReturnThis();
+
+        let callCount = 0;
+        mockSupabase.from.mockImplementation((table: string) => {
+          if (table === 'user_roles') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [{ role: 'performer' }], error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'organization_members') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            };
+          }
+          return mockSupabaseQuery;
+        });
+
+        const roles = await roleService.getUserRoles(mockUserId);
+
+        expect(roles.globalRoles).toEqual(['performer']);
+        expect(roles.orgMemberships).toEqual([]);
+        expect(roles.isPerformer).toBe(true);
+        expect(roles.isProducer).toBe(false);
+      });
+
+      it('should return admin global role with isAdmin true', async () => {
+        mockSupabase.from.mockImplementation((table: string) => {
+          if (table === 'user_roles') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [{ role: 'admin' }], error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'organization_members') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            };
+          }
+          return mockSupabaseQuery;
+        });
+
+        const roles = await roleService.getUserRoles(mockUserId);
+
+        expect(roles.isAdmin).toBe(true);
+        expect(roles.isModerator).toBe(false);
+      });
+    });
+
+    describe('when user has org memberships', () => {
+      const mockUserId = 'org-member-user';
+
+      beforeEach(() => {
+        mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: mockUserId } }, error: null });
+      });
+
+      it('should return org memberships with isProducer true', async () => {
+        mockSupabase.from.mockImplementation((table: string) => {
+          if (table === 'user_roles') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'organization_members') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({
+                    data: [
+                      { org_id: 'org-1', role: 'producer-admin', organizations: { name: 'Org One' } },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          }
+          return mockSupabaseQuery;
+        });
+
+        const roles = await roleService.getUserRoles(mockUserId);
+
+        expect(roles.isProducer).toBe(true);
+        expect(roles.orgMemberships).toEqual([
+          { orgId: 'org-1', orgName: 'Org One', role: 'producer-admin' },
+        ]);
+      });
+    });
+
+    describe('when user has dual roles (global + org)', () => {
+      const mockUserId = 'dual-role-user';
+
+      beforeEach(() => {
+        mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: mockUserId } }, error: null });
+      });
+
+      it('should return both global roles and org memberships', async () => {
+        mockSupabase.from.mockImplementation((table: string) => {
+          if (table === 'user_roles') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [{ role: 'performer' }], error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'organization_members') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({
+                    data: [
+                      { org_id: 'org-1', role: 'producer-admin', organizations: { name: 'Show Co' } },
+                      { org_id: 'org-2', role: 'producer-user', organizations: { name: 'Comedy Club' } },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          }
+          return mockSupabaseQuery;
+        });
+
+        const roles = await roleService.getUserRoles(mockUserId);
+
+        expect(roles.isPerformer).toBe(true);
+        expect(roles.isProducer).toBe(true);
+        expect(roles.globalRoles).toEqual(['performer']);
+        expect(roles.orgMemberships).toHaveLength(2);
+      });
+    });
+
+    describe('error handling', () => {
+      it('should return empty role set on error', async () => {
+        mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'err-user' } }, error: null });
+        mockSupabase.from.mockImplementation(() => {
+          throw new Error('Database down');
+        });
+
+        const roles = await roleService.getUserRoles('err-user');
+
+        expect(roles.globalRoles).toEqual([]);
+        expect(roles.isProducer).toBe(false);
+      });
+    });
+  });
+
+  describe('hasOrgRole Method', () => {
+    it('should return true when user has specified role in org', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: { role: 'producer-admin' }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.hasOrgRole('org-1', 'producer-admin');
+      expect(result).toBe(true);
+    });
+
+    it('should return false when user has different role in org', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: { role: 'producer-user' }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.hasOrgRole('org-1', 'producer-admin');
+      expect(result).toBe(false);
+    });
+
+    it('should return false when user is not authenticated', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+      const result = await roleService.hasOrgRole('org-1', 'producer-admin');
+      expect(result).toBe(false);
+    });
+  });
+
+  describe('isOrgMember Method', () => {
+    it('should return true when user is an active member', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: { id: 'member-1' }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.isOrgMember('org-1');
+      expect(result).toBe(true);
+    });
+
+    it('should return false when user is not a member', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: null, error: { message: 'not found' } }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.isOrgMember('org-1');
+      expect(result).toBe(false);
+    });
+  });
+
+  describe('isOrgAdmin Method', () => {
+    it('should return true when user is producer-admin', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: { role: 'producer-admin' }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.isOrgAdmin('org-1');
+      expect(result).toBe(true);
+    });
+
+    it('should return false when user is producer-user', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                single: jest.fn().mockResolvedValue({ data: { role: 'producer-user' }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await roleService.isOrgAdmin('org-1');
+      expect(result).toBe(false);
+    });
+  });
 });

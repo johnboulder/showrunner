@@ -1,7 +1,10 @@
 import { supabase } from '../config/supabase';
+import type { GlobalRole, OrgRole, OrgMembership, UserRoleSet } from '~/types/org-types';
 
 // Type definitions for role system
 export type Role = 'admin' | 'moderator' | 'producer' | 'performer';
+
+export type { GlobalRole, OrgRole, OrgMembership, UserRoleSet };
 
 export interface UserRole {
   id: string;
@@ -398,6 +401,100 @@ export class RoleService {
       p.action === permission.action && 
       (!permission.scope || p.scope === permission.scope || p.scope === 'all')
     );
+  }
+
+  // --- Multi-role support (006-org-producer-roles) ---
+
+  // Get complete role set for a user (global roles + org memberships)
+  async getUserRoles(userId?: string): Promise<UserRoleSet> {
+    const targetUserId = userId || (await this.getCurrentUserId());
+    if (!targetUserId) {
+      return { globalRoles: [], orgMemberships: [], isProducer: false, isPerformer: false, isAdmin: false, isModerator: false };
+    }
+
+    try {
+      // Fetch global roles
+      const { data: globalData } = await this.supabaseClient
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', targetUserId)
+        .eq('is_active', true);
+
+      const globalRoles: GlobalRole[] = (globalData || [])
+        .map((r: any) => r.role as string)
+        .filter((r: string): r is GlobalRole => ['admin', 'moderator', 'performer'].includes(r));
+
+      // Fetch org memberships
+      const { data: orgData } = await this.supabaseClient
+        .from('organization_members')
+        .select('org_id, role, organizations(name)')
+        .eq('user_id', targetUserId)
+        .eq('is_active', true);
+
+      const orgMemberships: OrgMembership[] = (orgData || []).map((m: any) => ({
+        orgId: m.org_id,
+        orgName: m.organizations?.name || '',
+        role: m.role as OrgRole,
+      }));
+
+      return {
+        globalRoles,
+        orgMemberships,
+        isProducer: orgMemberships.length > 0,
+        isPerformer: globalRoles.includes('performer'),
+        isAdmin: globalRoles.includes('admin'),
+        isModerator: globalRoles.includes('moderator'),
+      };
+    } catch (err) {
+      console.error('Error in getUserRoles:', err);
+      return { globalRoles: [], orgMemberships: [], isProducer: false, isPerformer: false, isAdmin: false, isModerator: false };
+    }
+  }
+
+  // Check if user has a specific role in a specific organization
+  async hasOrgRole(orgId: string, role: OrgRole, userId?: string): Promise<boolean> {
+    const targetUserId = userId || (await this.getCurrentUserId());
+    if (!targetUserId) return false;
+
+    try {
+      const { data, error } = await this.supabaseClient
+        .from('organization_members')
+        .select('role')
+        .eq('user_id', targetUserId)
+        .eq('org_id', orgId)
+        .eq('is_active', true)
+        .single();
+
+      if (error || !data) return false;
+      return data.role === role;
+    } catch {
+      return false;
+    }
+  }
+
+  // Check if user is a member of an organization (any role)
+  async isOrgMember(orgId: string, userId?: string): Promise<boolean> {
+    const targetUserId = userId || (await this.getCurrentUserId());
+    if (!targetUserId) return false;
+
+    try {
+      const { data, error } = await this.supabaseClient
+        .from('organization_members')
+        .select('id')
+        .eq('user_id', targetUserId)
+        .eq('org_id', orgId)
+        .eq('is_active', true)
+        .single();
+
+      return !error && !!data;
+    } catch {
+      return false;
+    }
+  }
+
+  // Check if user is producer-admin of an organization
+  async isOrgAdmin(orgId: string, userId?: string): Promise<boolean> {
+    return this.hasOrgRole(orgId, 'producer-admin', userId);
   }
 
   // Clear cache (useful for testing or when needed)

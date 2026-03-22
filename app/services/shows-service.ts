@@ -2,7 +2,8 @@ import { supabase } from '../config/supabase';
 
 export interface Show {
   id: string;
-  user_id: string;
+  created_by: string;
+  org_id: string;
   title: string;
   description?: string;
   created_at: string;
@@ -12,7 +13,7 @@ export interface Show {
 export interface ShowInstance {
   id: string;
   show_id: string;
-  user_id: string;
+  created_by: string;
   show_date: string;
   notes?: string;
   created_at: string;
@@ -67,6 +68,7 @@ export interface CreateShowInstancePerformerData {
 export interface CreateShowData {
   title: string;
   description?: string;
+  org_id: string;
 }
 
 export interface CreateShowInstanceData {
@@ -77,11 +79,16 @@ export interface CreateShowInstanceData {
 
 export const showsService = {
   // Shows CRUD operations
-  async getShows(): Promise<{ data: Show[] | null; error: any }> {
-    const { data, error } = await supabase
+  async getShows(orgId?: string): Promise<{ data: Show[] | null; error: any }> {
+    let query = supabase
       .from('shows')
-      .select('*')
-      .order('created_at', { ascending: false });
+      .select('*');
+
+    if (orgId) {
+      query = query.eq('org_id', orgId);
+    }
+
+    const { data, error } = await query.order('created_at', { ascending: false });
     
     return { data, error };
   },
@@ -98,7 +105,7 @@ export const showsService = {
       .insert([
         {
           ...showData,
-          user_id: user.id,
+          created_by: user.id,
         }
       ])
       .select()
@@ -153,7 +160,7 @@ export const showsService = {
       .insert([
         {
           ...instanceData,
-          user_id: user.id,
+          created_by: user.id,
         }
       ])
       .select()

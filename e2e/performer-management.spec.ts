@@ -31,8 +31,13 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 async function login(page: Page, email: string, password: string) {
   await page.goto('/login');
   
-  // Wait for login form to be visible - check for button instead of heading
-  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible({ timeout: 10000 });
+  // Wait for the page to fully load and hydrate (auth context must resolve)
+  await page.waitForLoadState('networkidle');
+  
+  // Wait for auth context to finish loading — the navbar button changes from
+  // "Signing in..." (disabled) to "Sign In" (enabled) once getSession() resolves.
+  await expect(page.locator('nav').getByRole('button', { name: /^Sign In$/i }))
+    .toBeVisible({ timeout: 15000 });
   
   // Fill in credentials using placeholder text
   await page.getByPlaceholder(/enter email/i).fill(email);
@@ -43,7 +48,7 @@ async function login(page: Page, email: string, password: string) {
   
   // Wait for either successful navigation OR an error alert
   try {
-    await page.waitForURL(/\/(shows|schedule|contacts|profile)/, { timeout: 10000 });
+    await page.waitForURL(/\/(shows|schedule|contacts|profile)/, { timeout: 15000 });
   } catch (e) {
     // Check if there's an error message
     const errorAlert = await page.locator('[role="alert"]').textContent().catch(() => null);
@@ -54,7 +59,7 @@ async function login(page: Page, email: string, password: string) {
 
 // Helper function to create a test show and return its title and ID
 async function ensureTestShow(page: Page): Promise<{ title: string; id: string }> {
-  await page.goto('/shows');
+  await page.goto('/shows/producing');
   
   // Check if we have any shows
   const createButton = page.getByRole('button', { name: /create.*show/i }).first();
@@ -71,13 +76,16 @@ async function ensureTestShow(page: Page): Promise<{ title: string; id: string }
   await page.locator('.modal').getByRole('button', { name: /create show/i }).click();
   
   // Wait for show to be created and navigate to it
-  await expect(page.getByText(showTitle)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(showTitle).first()).toBeVisible({ timeout: 10000 });
   
-  // Click on the show to go to manage page
-  await page.getByText(showTitle).click();
+  // Click on the show card to go to manage page, and wait for navigation
+  await Promise.all([
+    page.waitForURL(/\/shows\/[^/]+\/manage/, { timeout: 10000 }),
+    page.getByText(showTitle).first().click(),
+  ]);
   
   // Wait for manage page to load
-  await expect(page.getByRole('heading', { name: showTitle })).toBeVisible();
+  await expect(page.getByRole('heading', { name: showTitle })).toBeVisible({ timeout: 10000 });
   
   // Extract show ID from URL (format: /shows/[id]/manage)
   const url = page.url();
@@ -111,6 +119,10 @@ async function createTestShowInstance(page: Page): Promise<void> {
 }
 
 test.describe('Performer Management Feature', () => {
+  // Run tests serially — they share a single Supabase user account, and
+  // concurrent refresh-token usage causes auth invalidation.
+  test.describe.configure({ mode: 'serial' });
+
   let testShowTitle: string;
   let createdShowIds: string[] = [];
   
@@ -238,8 +250,8 @@ test.describe('Performer Management Feature', () => {
     // Reload the page to verify persistence
     await page.reload();
     
-    // Wait for page to load
-    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible();
+    // Wait for page to load (auth context must restore after reload)
+    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible({ timeout: 15000 });
     
     // Verify the performer is still there after reload
     await expect(page.getByText(performerName)).toBeVisible({ timeout: 10000 });
@@ -305,7 +317,7 @@ test.describe('Performer Management Feature', () => {
     
     // Reload and verify it's still there
     await page.reload();
-    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible();
+    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(existingPerformer)).toBeVisible({ timeout: 10000 });
   });
   
@@ -347,7 +359,7 @@ test.describe('Performer Management Feature', () => {
     
     // Reload and verify it's still gone
     await page.reload();
-    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible();
+    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(performerToDelete)).not.toBeVisible();
   });
   
@@ -359,19 +371,14 @@ test.describe('Performer Management Feature', () => {
     const input = page.getByRole('textbox').first();
     await input.press('Enter'); // Don't type anything
     
-    // Save
+    // Try to save
     await page.getByTestId('save-changes-button').first().click();
     
-    // Should complete save without error
-    await expect(page.getByTestId('save-changes-button').first()).not.toBeVisible({ timeout: 10000 });
+    // App should show a validation error for empty performer names
+    await expect(page.getByText(/performer names cannot be empty/i)).toBeVisible({ timeout: 5000 });
     
-    // Reload
-    await page.reload();
-    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible();
-    
-    // Should show empty state (no performers saved)
-    const emptyState = page.getByTestId('add-item-button').first();
-    await expect(emptyState).toBeVisible();
+    // Save button should still be visible (save did not succeed)
+    await expect(page.getByTestId('save-changes-button').first()).toBeVisible();
   });
   
   test('should handle editing existing performer name', async ({ page }) => {
@@ -389,7 +396,7 @@ test.describe('Performer Management Feature', () => {
     
     // Reload to ensure it's persisted
     await page.reload();
-    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible();
+    await expect(page.getByRole('heading', { name: testShowTitle })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(originalName)).toBeVisible({ timeout: 10000 });
     
     // Click to edit

@@ -78,199 +78,48 @@ describe('Shows and Admin Routes', () => {
       ShowsComponent = module.default;
     });
 
-    describe('Component Rendering', () => {
-      it('should render loading state initially', () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockImplementation(() => new Promise(() => {})); // Never resolves
-
+    describe('Landing Page', () => {
+      it('should render the Shows heading', () => {
         render(
           <TestWrapper>
             <ShowsComponent />
           </TestWrapper>
         );
 
-        expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(screen.getByText('Shows')).toBeInTheDocument();
       });
 
-      it('should have proper page structure', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockResolvedValue({
-          data: [],
-          error: null
-        });
-
+      it('should render Producing and Performing cards', () => {
         render(
           <TestWrapper>
             <ShowsComponent />
           </TestWrapper>
         );
 
-        await waitFor(() => {
-          expect(screen.getByText('My Shows')).toBeInTheDocument();
-          expect(screen.getByText('+ Create New Show')).toBeInTheDocument();
-        });
+        const titles = screen.getAllByText(/Producing|Performing/);
+        expect(titles.length).toBeGreaterThanOrEqual(2);
       });
 
-      it('should display shows when loaded', async () => {
-        const { showsService } = require('../../services/shows-service');
-        const mockShows = [
-          { id: '1', title: 'Test Show 1', description: 'Description 1', created_at: '2023-01-01' },
-          { id: '2', title: 'Test Show 2', description: 'Description 2', created_at: '2023-01-02' },
-        ];
-        showsService.getShows.mockResolvedValue({
-          data: mockShows,
-          error: null
-        });
-
+      it('should have link to /shows/producing', () => {
         render(
           <TestWrapper>
             <ShowsComponent />
           </TestWrapper>
         );
 
-        await waitFor(() => {
-          expect(screen.getByText('Test Show 1')).toBeInTheDocument();
-          expect(screen.getByText('Test Show 2')).toBeInTheDocument();
-        });
-      });
-    });
-
-    describe('Error Handling', () => {
-      it('should display error when shows fail to load', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockResolvedValue({
-          data: null,
-          error: { message: 'Failed to fetch shows' }
-        });
-
-        render(
-          <TestWrapper>
-            <ShowsComponent />
-          </TestWrapper>
-        );
-
-        await waitFor(() => {
-          expect(screen.getByText('Failed to fetch shows')).toBeInTheDocument();
-        });
+        const producingLink = screen.getByRole('link', { name: 'Producing' });
+        expect(producingLink).toHaveAttribute('href', '/shows/producing');
       });
 
-      it('should handle service exceptions', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockRejectedValue(new Error('Network error'));
-
+      it('should have link to /shows/performing', () => {
         render(
           <TestWrapper>
             <ShowsComponent />
           </TestWrapper>
         );
 
-        await waitFor(() => {
-          expect(screen.getByText('Failed to load shows')).toBeInTheDocument();
-        });
-      });
-    });
-
-    describe('Show Creation', () => {
-      it('should open create modal when button clicked', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
-
-        render(
-          <TestWrapper>
-            <ShowsComponent />
-          </TestWrapper>
-        );
-
-        await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
-        });
-
-        expect(screen.getByText('+ Create New Show')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Enter show title')).toBeInTheDocument();
-      });
-
-      it('should create show with valid data', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
-        showsService.createShow.mockResolvedValue({
-          data: { id: 'new-show-id', title: 'New Show' },
-          error: null
-        });
-
-        render(
-          <TestWrapper>
-            <ShowsComponent />
-          </TestWrapper>
-        );
-
-        await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
-        });
-
-        const titleInput = screen.getByPlaceholderText('Enter show title');
-        fireEvent.change(titleInput, { target: { value: 'New Show' } });
-
-        const createButton = screen.getByRole('button', { name: /create show/i });
-        fireEvent.click(createButton);
-
-        await waitFor(() => {
-          expect(showsService.createShow).toHaveBeenCalledWith({
-            title: 'New Show',
-            description: undefined
-          });
-        });
-      });
-
-      it('should handle show creation errors', async () => {
-        const { showsService } = require('../../services/shows-service');
-        showsService.getShows.mockResolvedValue({ data: [], error: null });
-        showsService.createShow.mockResolvedValue({
-          data: null,
-          error: { message: 'Creation failed' }
-        });
-
-        render(
-          <TestWrapper>
-            <ShowsComponent />
-          </TestWrapper>
-        );
-
-        await waitFor(() => {
-          fireEvent.click(screen.getByText('+ Create New Show'));
-        });
-
-        const titleInput = screen.getByPlaceholderText('Enter show title');
-        fireEvent.change(titleInput, { target: { value: 'New Show' } });
-
-        const createButton = screen.getByRole('button', { name: /create show/i });
-        fireEvent.click(createButton);
-
-        await waitFor(() => {
-          expect(screen.getByText('Creation failed')).toBeInTheDocument();
-        });
-      });
-    });
-
-    describe('Navigation', () => {
-      it('should navigate to show management when show card clicked', async () => {
-        const { showsService } = require('../../services/shows-service');
-        const mockShows = [
-          { id: 'show-1', title: 'Test Show', description: 'Test', created_at: '2023-01-01' }
-        ];
-        showsService.getShows.mockResolvedValue({ data: mockShows, error: null });
-
-        render(
-          <TestWrapper>
-            <ShowsComponent />
-          </TestWrapper>
-        );
-
-        await waitFor(() => {
-          const showCard = screen.getByText('Test Show');
-          fireEvent.click(showCard);
-        });
-
-        expect(mockNavigate).toHaveBeenCalledWith('/shows/show-1/manage');
+        const performingLink = screen.getByRole('link', { name: 'Performing' });
+        expect(performingLink).toHaveAttribute('href', '/shows/performing');
       });
     });
   });

@@ -14,6 +14,10 @@ jest.mock('../contexts/role-context', () => ({
   RoleProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="role-provider">{children}</div>,
 }));
 
+jest.mock('../contexts/org-context', () => ({
+  OrgProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="org-provider">{children}</div>,
+}));
+
 // Mock NavBar component
 jest.mock('../components/nav-bar', () => ({
   NavBar: () => <nav data-testid="navbar">NavBar</nav>,
@@ -148,10 +152,13 @@ describe('Root Component and Application Structure', () => {
       // Check that providers are nested correctly
       const authProvider = screen.getByTestId('auth-provider');
       const roleProvider = screen.getByTestId('role-provider');
+      const orgProvider = screen.getByTestId('org-provider');
       
       expect(authProvider).toBeInTheDocument();
       expect(roleProvider).toBeInTheDocument();
+      expect(orgProvider).toBeInTheDocument();
       expect(authProvider).toContainElement(roleProvider);
+      expect(roleProvider).toContainElement(orgProvider);
     });
 
     it('should include NavBar component', () => {
@@ -183,15 +190,17 @@ describe('Root Component and Application Structure', () => {
         </TestWrapper>
       );
 
-      // AuthProvider should contain RoleProvider which contains NavBar and Outlet
+      // AuthProvider > RoleProvider > OrgProvider > NavBar + Outlet
       const authProvider = screen.getByTestId('auth-provider');
       const roleProvider = screen.getByTestId('role-provider');
+      const orgProvider = screen.getByTestId('org-provider');
       const navbar = screen.getByTestId('navbar');
       const outlet = screen.getByTestId('outlet');
 
       expect(authProvider).toContainElement(roleProvider);
-      expect(roleProvider).toContainElement(navbar);
-      expect(roleProvider).toContainElement(outlet);
+      expect(roleProvider).toContainElement(orgProvider);
+      expect(orgProvider).toContainElement(navbar);
+      expect(orgProvider).toContainElement(outlet);
     });
   });
 

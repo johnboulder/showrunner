@@ -14,6 +14,15 @@ if (!global.TextDecoder) {
   global.TextDecoder = TextDecoder;
 }
 
+// Polyfill crypto.randomUUID for jsdom (used by org-service.ts)
+if (typeof globalThis.crypto === 'undefined') {
+  const { webcrypto } = require('crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+} else if (typeof globalThis.crypto.randomUUID !== 'function') {
+  const { randomUUID } = require('crypto');
+  globalThis.crypto.randomUUID = randomUUID;
+}
+
 // Mock environment variables for testing
 process.env.VITE_SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'http://localhost:54321';
 process.env.VITE_SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';

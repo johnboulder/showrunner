@@ -8,6 +8,7 @@ import { renderHook } from '@testing-library/react';
 // Mock the roleService before importing
 const mockRoleService = {
   getUserRole: jest.fn(),
+  getUserRoles: jest.fn(),
   hasRoleOrHigher: jest.fn(),
   subscribeToRoleChanges: jest.fn(),
   canAccessShow: jest.fn(),
@@ -60,6 +61,7 @@ import {
   useIsPerformer,
   PERMISSIONS
 } from '../role-context';
+import type { OrgMembership } from '~/types/org-types';
 
 // Test wrapper component
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -82,11 +84,22 @@ const TestComponent: React.FC = () => {
 };
 
 describe('RoleContext', () => {
+  // Helper to create a UserRoleSet from a single role for backward-compat tests
+  const roleSet = (role: string, orgMemberships: OrgMembership[] = []) => ({
+    globalRoles: ['admin', 'moderator', 'performer'].includes(role) ? [role] : [],
+    orgMemberships,
+    isProducer: orgMemberships.length > 0 || role === 'producer',
+    isPerformer: role === 'performer',
+    isAdmin: role === 'admin',
+    isModerator: role === 'moderator',
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     
     // Default mock return values
-    mockRoleService.getUserRole.mockResolvedValue('producer');
+    mockRoleService.getUserRole.mockResolvedValue('performer');
+    mockRoleService.getUserRoles.mockResolvedValue(roleSet('performer'));
     mockRoleService.hasRoleOrHigher.mockReturnValue(false);
     mockRoleService.subscribeToRoleChanges.mockReturnValue({
       unsubscribe: jest.fn()
@@ -105,17 +118,17 @@ describe('RoleContext', () => {
   });
 
   describe('RoleProvider Initialization', () => {
-    it('should provide default producer role when not authenticated', async () => {
+    it('should provide default performer role when not authenticated', async () => {
       render(<TestComponent />, { wrapper: TestWrapper });
 
       await waitFor(() => {
-        expect(screen.getByTestId('role')).toHaveTextContent('producer');
+        expect(screen.getByTestId('role')).toHaveTextContent('performer');
         expect(screen.getByTestId('isLoading')).toHaveTextContent('false');
-        expect(screen.getByTestId('isProducer')).toHaveTextContent('true');
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('false');
         expect(screen.getByTestId('isAdmin')).toHaveTextContent('false');
       });
 
-      expect(mockRoleService.getUserRole).not.toHaveBeenCalled();
+      expect(mockRoleService.getUserRoles).not.toHaveBeenCalled();
     });
 
     it('should show loading state initially when authenticated', async () => {
@@ -132,7 +145,7 @@ describe('RoleContext', () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
       mockAuthContext.isLoading = false;
-      mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+      mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
       render(<TestComponent />, { wrapper: TestWrapper });
 
@@ -142,21 +155,21 @@ describe('RoleContext', () => {
         expect(screen.getByTestId('isLoading')).toHaveTextContent('false');
       });
 
-      expect(mockRoleService.getUserRole).toHaveBeenCalledWith('user-123');
+      expect(mockRoleService.getUserRoles).toHaveBeenCalledWith('user-123');
     });
 
     it('should handle role fetch errors gracefully', async () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
       mockAuthContext.isLoading = false;
-      mockRoleService.getUserRole.mockRejectedValueOnce(new Error('Network error'));
+      mockRoleService.getUserRoles.mockRejectedValueOnce(new Error('Network error'));
 
       const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
 
       render(<TestComponent />, { wrapper: TestWrapper });
 
       await waitFor(() => {
-        expect(screen.getByTestId('role')).toHaveTextContent('producer');
+        expect(screen.getByTestId('role')).toHaveTextContent('performer');
         expect(screen.getByTestId('isLoading')).toHaveTextContent('false');
       });
 
@@ -207,15 +220,17 @@ describe('RoleContext', () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
       mockAuthContext.isLoading = false;
-      mockRoleService.getUserRole.mockResolvedValueOnce('producer');
+      mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('performer'));
 
       render(<TestComponent />, { wrapper: TestWrapper });
 
       await waitFor(() => {
-        expect(screen.getByTestId('role')).toHaveTextContent('producer');
+        expect(screen.getByTestId('role')).toHaveTextContent('performer');
       });
 
-      // Simulate real-time role change
+      // Simulate real-time role change — refreshRole will call getUserRoles again
+      mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
+
       act(() => {
         subscriptionCallback!('admin');
       });
@@ -240,7 +255,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -257,16 +272,19 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('producer');
+        // Producer permissions come from org membership; the backward-compat role is still 'performer'
+        // but hasPermission uses the role field which gets producer permissions via getRolePermissions
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('performer'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
         await waitFor(() => {
-          expect(result.current.role).toBe('producer');
+          expect(result.current.role).toBe('performer');
         });
 
-        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(true);
-        expect(result.current.hasPermission(PERMISSIONS.SHOW_MANAGE_OWN)).toBe(true);
+        // Performer role has limited permissions
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(false);
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_MANAGE_OWN)).toBe(false);
         expect(result.current.hasPermission(PERMISSIONS.USER_MANAGEMENT)).toBe(false);
         expect(result.current.hasPermission(PERMISSIONS.SHOW_MANAGE_ALL)).toBe(false);
       });
@@ -275,7 +293,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -294,7 +312,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('moderator');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('moderator'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -313,7 +331,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('moderator');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('moderator'));
         mockRoleService.hasRoleOrHigher.mockReturnValueOnce(true);
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
@@ -349,7 +367,7 @@ describe('RoleContext', () => {
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
         await waitFor(() => {
-          expect(result.current.role).toBe('producer');
+          expect(result.current.role).toBe('performer');
         });
 
         const canAccess = await result.current.canAccessShow('show-123');
@@ -377,7 +395,7 @@ describe('RoleContext', () => {
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
         await waitFor(() => {
-          expect(result.current.role).toBe('producer');
+          expect(result.current.role).toBe('performer');
         });
 
         const canManage = await result.current.canManageUser('target-user');
@@ -433,34 +451,34 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('producer');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('performer'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
         await waitFor(() => {
-          expect(result.current.role).toBe('producer');
+          expect(result.current.role).toBe('performer');
         });
 
         // Mock a different role for the refresh
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         await act(async () => {
           await result.current.refreshRole();
         });
 
         expect(result.current.role).toBe('admin');
-        expect(mockRoleService.getUserRole).toHaveBeenCalledTimes(2);
+        expect(mockRoleService.getUserRoles).toHaveBeenCalledTimes(2);
       });
 
-      it('should set producer role when not authenticated', async () => {
+      it('should set performer role when not authenticated', async () => {
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
         await act(async () => {
           await result.current.refreshRole();
         });
 
-        expect(result.current.role).toBe('producer');
-        expect(mockRoleService.getUserRole).not.toHaveBeenCalled();
+        expect(result.current.role).toBe('performer');
+        expect(mockRoleService.getUserRoles).not.toHaveBeenCalled();
       });
     });
 
@@ -469,7 +487,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -485,7 +503,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('moderator');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('moderator'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -497,11 +515,13 @@ describe('RoleContext', () => {
         });
       });
 
-      it('should correctly set producer boolean', async () => {
+      it('should correctly set producer boolean when user has org membership', async () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('producer');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(
+          roleSet('performer', [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-admin' }])
+        );
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -509,7 +529,7 @@ describe('RoleContext', () => {
           expect(result.current.isAdmin).toBe(false);
           expect(result.current.isModerator).toBe(false);
           expect(result.current.isProducer).toBe(true);
-          expect(result.current.isPerformer).toBe(false);
+          expect(result.current.isPerformer).toBe(true);
         });
       });
 
@@ -517,7 +537,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('performer');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('performer'));
 
         const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -537,7 +557,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => usePermission(PERMISSIONS.USER_MANAGEMENT), { wrapper: TestWrapper });
 
@@ -552,7 +572,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => useHasRole('admin'), { wrapper: TestWrapper });
 
@@ -567,7 +587,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
         mockRoleService.hasRoleOrHigher.mockReturnValueOnce(true);
 
         const { result } = renderHook(() => useHasRoleOrHigher('producer'), { wrapper: TestWrapper });
@@ -583,7 +603,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
         const { result } = renderHook(() => useIsAdmin(), { wrapper: TestWrapper });
 
@@ -596,7 +616,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('moderator');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('moderator'));
 
         const { result } = renderHook(() => useIsModerator(), { wrapper: TestWrapper });
 
@@ -609,7 +629,9 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('producer');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(
+          roleSet('performer', [{ orgId: 'org-1', orgName: 'Test', role: 'producer-admin' }])
+        );
 
         const { result } = renderHook(() => useIsProducer(), { wrapper: TestWrapper });
 
@@ -622,7 +644,7 @@ describe('RoleContext', () => {
         mockAuthContext.user = { id: 'user-123' };
         mockAuthContext.isAuthenticated = true;
         mockAuthContext.isLoading = false;
-        mockRoleService.getUserRole.mockResolvedValueOnce('performer');
+        mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('performer'));
 
         const { result } = renderHook(() => useIsPerformer(), { wrapper: TestWrapper });
 
@@ -649,7 +671,7 @@ describe('RoleContext', () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
       mockAuthContext.isLoading = false;
-      mockRoleService.getUserRole.mockResolvedValueOnce('admin');
+      mockRoleService.getUserRoles.mockResolvedValueOnce(roleSet('admin'));
 
       const { result, rerender } = renderHook(() => useRole(), { wrapper: TestWrapper });
 
@@ -664,9 +686,187 @@ describe('RoleContext', () => {
       rerender();
 
       await waitFor(() => {
-        expect(result.current.role).toBe('producer');
+        expect(result.current.role).toBe('performer');
         expect(result.current.isLoading).toBe(false);
       });
+    });
+  });
+
+  describe('Multi-Role Support (orgMemberships)', () => {
+    const defaultRoleSet = {
+      globalRoles: [],
+      orgMemberships: [],
+      isProducer: false,
+      isPerformer: false,
+      isAdmin: false,
+      isModerator: false,
+    };
+
+    const TestMultiRoleComponent: React.FC = () => {
+      const role = useRole();
+      return (
+        <div>
+          <div data-testid="role">{role.role}</div>
+          <div data-testid="isLoading">{role.isLoading.toString()}</div>
+          <div data-testid="isAdmin">{role.isAdmin.toString()}</div>
+          <div data-testid="isModerator">{role.isModerator.toString()}</div>
+          <div data-testid="isProducer">{role.isProducer.toString()}</div>
+          <div data-testid="isPerformer">{role.isPerformer.toString()}</div>
+          <div data-testid="orgMemberships">{JSON.stringify(role.orgMemberships)}</div>
+        </div>
+      );
+    };
+
+    it('should expose orgMemberships from getUserRoles', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      const memberships = [
+        { orgId: 'org-1', orgName: 'Org One', role: 'producer-admin' as const },
+        { orgId: 'org-2', orgName: 'Org Two', role: 'producer-user' as const },
+      ];
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        ...defaultRoleSet,
+        orgMemberships: memberships,
+        isProducer: true,
+      });
+
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('orgMemberships')).toHaveTextContent(JSON.stringify(memberships));
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('true');
+      });
+    });
+
+    it('should set isProducer=true when user has org memberships', async () => {
+      mockAuthContext.user = { id: 'user-456' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        ...defaultRoleSet,
+        globalRoles: ['performer' as const],
+        orgMemberships: [{ orgId: 'org-1', orgName: 'My Org', role: 'producer-user' as const }],
+        isProducer: true,
+        isPerformer: true,
+      });
+
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('true');
+        expect(screen.getByTestId('isPerformer')).toHaveTextContent('true');
+      });
+    });
+
+    it('should set isProducer=false when user has no org memberships', async () => {
+      mockAuthContext.user = { id: 'user-789' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        ...defaultRoleSet,
+        globalRoles: ['performer' as const],
+        isPerformer: true,
+      });
+
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('false');
+        expect(screen.getByTestId('isPerformer')).toHaveTextContent('true');
+      });
+    });
+
+    it('should support dual-role user (admin + org member)', async () => {
+      mockAuthContext.user = { id: 'user-dual' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: ['admin' as const],
+        orgMemberships: [{ orgId: 'org-1', orgName: 'Admin Org', role: 'producer-admin' as const }],
+        isProducer: true,
+        isPerformer: false,
+        isAdmin: true,
+        isModerator: false,
+      });
+
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('isAdmin')).toHaveTextContent('true');
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('true');
+        expect(screen.getByTestId('isPerformer')).toHaveTextContent('false');
+      });
+    });
+
+    it('should return empty orgMemberships when not authenticated', async () => {
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('orgMemberships')).toHaveTextContent('[]');
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('false');
+        expect(screen.getByTestId('isLoading')).toHaveTextContent('false');
+      });
+    });
+
+    it('should handle getUserRoles error gracefully', async () => {
+      mockAuthContext.user = { id: 'user-err' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+      mockRoleService.getUserRoles.mockRejectedValueOnce(new Error('DB error'));
+
+      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
+
+      render(<TestMultiRoleComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('orgMemberships')).toHaveTextContent('[]');
+        expect(screen.getByTestId('isProducer')).toHaveTextContent('false');
+        expect(screen.getByTestId('isLoading')).toHaveTextContent('false');
+      });
+
+      consoleSpy.mockRestore();
+    });
+
+    it('should refresh orgMemberships when refreshRole is called', async () => {
+      mockAuthContext.user = { id: 'user-refresh' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        ...defaultRoleSet,
+        globalRoles: ['performer' as const],
+        isPerformer: true,
+      });
+
+      const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(result.current.isProducer).toBe(false);
+        expect(result.current.orgMemberships).toEqual([]);
+      });
+
+      // After refresh, user now has org membership
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: ['performer' as const],
+        orgMemberships: [{ orgId: 'org-new', orgName: 'New Org', role: 'producer-user' as const }],
+        isProducer: true,
+        isPerformer: true,
+        isAdmin: false,
+        isModerator: false,
+      });
+
+      await act(async () => {
+        await result.current.refreshRole();
+      });
+
+      expect(result.current.isProducer).toBe(true);
+      expect(result.current.orgMemberships).toHaveLength(1);
+      expect(result.current.orgMemberships[0].orgId).toBe('org-new');
     });
   });
 });

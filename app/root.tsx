@@ -11,6 +11,7 @@ import type { Route } from './+types/root';
 import { NavBar } from './components/nav-bar';
 import { AuthProvider } from './contexts/supabase-auth-context';
 import { RoleProvider } from './contexts/role-context';
+import { OrgProvider } from './contexts/org-context';
 import './app.css';
 
 export const links: Route.LinksFunction = () => [
@@ -52,8 +53,10 @@ export default function App() {
   return (
     <AuthProvider>
       <RoleProvider>
-        <NavBar />
-        <Outlet />
+        <OrgProvider>
+          <NavBar />
+          <Outlet />
+        </OrgProvider>
       </RoleProvider>
     </AuthProvider>
   );
