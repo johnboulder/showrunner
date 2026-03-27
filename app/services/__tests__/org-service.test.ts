@@ -5,6 +5,7 @@ const mockSupabaseQuery = {
   select: jest.fn().mockReturnThis(),
   insert: jest.fn().mockReturnThis(),
   update: jest.fn().mockReturnThis(),
+  upsert: jest.fn().mockReturnThis(),
   delete: jest.fn().mockReturnThis(),
   eq: jest.fn().mockReturnThis(),
   neq: jest.fn().mockReturnThis(),
@@ -22,6 +23,7 @@ const mockSupabase = {
     }),
   },
   from: jest.fn(() => mockSupabaseQuery),
+  rpc: jest.fn(),
 };
 
 import { OrgService } from '../org-service';
@@ -35,6 +37,7 @@ describe('OrgService', () => {
     mockSupabaseQuery.select.mockReturnThis();
     mockSupabaseQuery.insert.mockReturnThis();
     mockSupabaseQuery.update.mockReturnThis();
+    mockSupabaseQuery.upsert.mockReturnThis();
     mockSupabaseQuery.delete.mockReturnThis();
     mockSupabaseQuery.eq.mockReturnThis();
     mockSupabaseQuery.neq.mockReturnThis();
@@ -48,6 +51,7 @@ describe('OrgService', () => {
       error: null,
     });
     mockSupabase.from.mockReturnValue(mockSupabaseQuery);
+    mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
 
     orgService = new OrgService(mockSupabase);
   });
@@ -260,6 +264,8 @@ describe('OrgService', () => {
   describe('inviteMember', () => {
     it('should create an invitation', async () => {
       const invitation = { id: 'inv-1', org_id: 'org-1', invited_email: 'new@test.com', role: 'producer-user', status: 'pending', token: 'abc123' };
+      // First single() = duplicate check returns no duplicate; second single() = created invitation
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } });
       mockSupabaseQuery.single.mockResolvedValueOnce({ data: invitation, error: null });
 
       const result = await orgService.inviteMember({ org_id: 'org-1', email: 'new@test.com', role: 'producer-user' });
@@ -375,6 +381,214 @@ describe('OrgService', () => {
 
       expect(result.data).toBeNull();
       expect(result.error).toBeTruthy();
+    });
+  });
+
+  // --- Feature 007: New methods (T003) ---
+
+  describe('getUserPreferences', () => {
+    it('should return user preferences when they exist', async () => {
+      const prefs = { id: 'pref-1', user_id: 'user-123', active_org_id: 'org-1', created_at: '2026-01-01', updated_at: '2026-01-01' };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: prefs, error: null });
+
+      const result = await orgService.getUserPreferences();
+
+      expect(result.data).toEqual(prefs);
+      expect(result.error).toBeNull();
+      expect(mockSupabase.from).toHaveBeenCalledWith('user_preferences');
+      expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('user_id', 'user-123');
+    });
+
+    it('should return null data when no preferences exist', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } });
+
+      const result = await orgService.getUserPreferences();
+
+      expect(result.data).toBeNull();
+    });
+
+    it('should fail when user is not authenticated', async () => {
+      mockSupabase.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+
+      const result = await orgService.getUserPreferences();
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+  });
+
+  describe('upsertUserPreferences', () => {
+    it('should upsert active org ID for current user', async () => {
+      const prefs = { id: 'pref-1', user_id: 'user-123', active_org_id: 'org-2', created_at: '2026-01-01', updated_at: '2026-01-01' };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: prefs, error: null });
+
+      const result = await orgService.upsertUserPreferences('org-2');
+
+      expect(result.data).toEqual(prefs);
+      expect(result.error).toBeNull();
+      expect(mockSupabase.from).toHaveBeenCalledWith('user_preferences');
+    });
+
+    it('should fail when user is not authenticated', async () => {
+      mockSupabase.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+
+      const result = await orgService.upsertUserPreferences('org-1');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+  });
+
+  describe('getUserIdByEmail', () => {
+    it('should return a user ID when email matches an existing account', async () => {
+      mockSupabase.rpc = jest.fn().mockResolvedValueOnce({ data: 'user-456', error: null });
+
+      const result = await orgService.getUserIdByEmail('existing@test.com');
+
+      expect(result.data).toBe('user-456');
+      expect(result.error).toBeNull();
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('get_user_id_by_email', { lookup_email: 'existing@test.com' });
+    });
+
+    it('should return null data when email has no account', async () => {
+      mockSupabase.rpc = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+
+      const result = await orgService.getUserIdByEmail('unknown@test.com');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeNull();
+    });
+
+    it('should propagate RPC errors', async () => {
+      mockSupabase.rpc = jest.fn().mockResolvedValueOnce({ data: null, error: { message: 'RPC failed' } });
+
+      const result = await orgService.getUserIdByEmail('bad@test.com');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+  });
+
+  describe('addExistingMember', () => {
+    it('should insert a new org member with producer-user role', async () => {
+      const member = { id: 'mem-new', org_id: 'org-1', user_id: 'user-456', role: 'producer-user', is_active: true };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: member, error: null });
+
+      const result = await orgService.addExistingMember('org-1', 'user-456', 'user-123');
+
+      expect(result.data).toEqual(member);
+      expect(result.error).toBeNull();
+      expect(mockSupabase.from).toHaveBeenCalledWith('organization_members');
+    });
+
+    it('should propagate duplicate membership errors', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { message: 'duplicate key value', code: '23505' } });
+
+      const result = await orgService.addExistingMember('org-1', 'user-456', 'user-123');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+
+    it('should fail when current user is not authenticated', async () => {
+      mockSupabase.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+
+      const result = await orgService.addExistingMember('org-1', 'user-456', 'user-123');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+  });
+
+  describe('getInvitationByToken', () => {
+    it('should return an invitation for a valid pending token', async () => {
+      const invitation = { id: 'inv-1', token: 'abc123', status: 'pending', expires_at: '2099-12-31', org_id: 'org-1', invited_email: 'a@test.com' };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: invitation, error: null });
+
+      const result = await orgService.getInvitationByToken('abc123');
+
+      expect(result.data).toEqual(invitation);
+      expect(result.error).toBeNull();
+      expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('token', 'abc123');
+    });
+
+    it('should return null when token is not found', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } });
+
+      const result = await orgService.getInvitationByToken('bad-token');
+
+      expect(result.data).toBeNull();
+    });
+
+    it('should return null when invitation is revoked', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: { id: 'inv-1', status: 'revoked', expires_at: '2099-12-31' }, error: null });
+
+      const result = await orgService.getInvitationByToken('revoked-token');
+
+      expect(result.data).toBeNull();
+    });
+
+    it('should return null when invitation is expired', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: { id: 'inv-1', status: 'pending', expires_at: '2020-01-01' }, error: null });
+
+      const result = await orgService.getInvitationByToken('expired-token');
+
+      expect(result.data).toBeNull();
+    });
+  });
+
+  describe('resendInvitation', () => {
+    it('should regenerate token, extend expires_at 7 days, reset status to pending', async () => {
+      const expires = new Date();
+      expires.setDate(expires.getDate() + 7);
+      const updated = { id: 'inv-1', token: 'new-uuid', status: 'pending', expires_at: expires.toISOString(), invited_email: 'a@test.com' };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: updated, error: null });
+
+      const result = await orgService.resendInvitation('inv-1');
+
+      expect(result.data).toBeTruthy();
+      expect(result.data!.status).toBe('pending');
+      expect(result.error).toBeNull();
+      expect(mockSupabase.from).toHaveBeenCalledWith('org_invitations');
+      expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('id', 'inv-1');
+    });
+
+    it('should propagate errors for non-existent invitation', async () => {
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { message: 'Not found' } });
+
+      const result = await orgService.resendInvitation('non-existent');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    });
+  });
+
+  describe('inviteMember - duplicate pending invitation guard', () => {
+    it('should reject if a pending invitation already exists for this email in this org', async () => {
+      // First call: check for existing pending invite — returns one
+      mockSupabaseQuery.single.mockResolvedValueOnce({
+        data: { id: 'existing-inv', org_id: 'org-1', invited_email: 'dup@test.com', status: 'pending' },
+        error: null,
+      });
+
+      const result = await orgService.inviteMember({ org_id: 'org-1', email: 'dup@test.com', role: 'producer-user' });
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+      expect(result.error.message).toMatch(/pending invitation already exists/i);
+    });
+
+    it('should proceed when no existing pending invite for this email', async () => {
+      // First call: check for existing — returns none
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } });
+      // Second call: insert
+      const newInvite = { id: 'inv-new', org_id: 'org-1', invited_email: 'new@test.com', status: 'pending', token: 'tok' };
+      mockSupabaseQuery.single.mockResolvedValueOnce({ data: newInvite, error: null });
+
+      const result = await orgService.inviteMember({ org_id: 'org-1', email: 'new@test.com', role: 'producer-user' });
+
+      expect(result.data).toEqual(newInvite);
+      expect(result.error).toBeNull();
     });
   });
 });

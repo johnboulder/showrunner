@@ -8,6 +8,8 @@ import { renderHook } from '@testing-library/react';
 const mockOrgService = {
   getUserOrganizations: jest.fn(),
   getOrganization: jest.fn(),
+  getUserPreferences: jest.fn(),
+  upsertUserPreferences: jest.fn(),
 };
 
 jest.mock('../../services/org-service', () => ({
@@ -53,6 +55,8 @@ describe('OrgContext', () => {
     mockAuthContext.isLoading = false;
 
     mockOrgService.getUserOrganizations.mockResolvedValue({ data: [], error: null });
+    mockOrgService.getUserPreferences.mockResolvedValue({ data: null, error: null });
+    mockOrgService.upsertUserPreferences.mockResolvedValue({ data: null, error: null });
   });
 
   describe('OrgProvider Initialization', () => {
@@ -101,8 +105,7 @@ describe('OrgContext', () => {
       });
     });
 
-    it('should restore active org from localStorage', async () => {
-      localStorage.setItem('showrunner_active_org', 'org-2');
+    it('should restore active org from DB preference', async () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
 
@@ -111,6 +114,7 @@ describe('OrgContext', () => {
         { id: 'org-2', name: 'Org Two', is_archived: false },
       ];
       mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences.mockResolvedValueOnce({ data: { active_org_id: 'org-2' }, error: null });
 
       render(<TestOrgComponent />, { wrapper: TestWrapper });
 
@@ -120,13 +124,13 @@ describe('OrgContext', () => {
       });
     });
 
-    it('should fall back to first org when saved org not found', async () => {
-      localStorage.setItem('showrunner_active_org', 'deleted-org');
+    it('should fall back to first org when DB preference org not found', async () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
 
       const orgs = [{ id: 'org-1', name: 'Org One', is_archived: false }];
       mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences.mockResolvedValueOnce({ data: { active_org_id: 'deleted-org' }, error: null });
 
       render(<TestOrgComponent />, { wrapper: TestWrapper });
 
@@ -137,7 +141,7 @@ describe('OrgContext', () => {
   });
 
   describe('setActiveOrg', () => {
-    it('should switch active org and persist to localStorage', async () => {
+    it('should switch active org and call upsertUserPreferences', async () => {
       mockAuthContext.user = { id: 'user-123' };
       mockAuthContext.isAuthenticated = true;
 
@@ -159,7 +163,7 @@ describe('OrgContext', () => {
 
       expect(result.current.activeOrg?.id).toBe('org-2');
       expect(result.current.activeOrg?.name).toBe('Org Two');
-      expect(localStorage.getItem('showrunner_active_org')).toBe('org-2');
+      expect(mockOrgService.upsertUserPreferences).toHaveBeenCalledWith('org-2');
     });
 
     it('should not switch to an org the user is not a member of', async () => {
@@ -228,6 +232,158 @@ describe('OrgContext', () => {
       const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
       expect(() => renderHook(() => useOrg())).toThrow('useOrg must be used within an OrgProvider');
       consoleSpy.mockRestore();
+    });
+  });
+
+  // --- Feature 007: DB persistence tests (T004) ---
+
+  describe('DB persistence - parallel fetch on auth change', () => {
+    it('should call getUserOrganizations and getUserPreferences in parallel on auth change', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [{ id: 'org-1', name: 'Org One', is_archived: false }];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+
+      render(<TestOrgComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(mockOrgService.getUserOrganizations).toHaveBeenCalled();
+        expect(mockOrgService.getUserPreferences).toHaveBeenCalled();
+      });
+    });
+
+    it('should use DB preference to restore active org when valid', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [
+        { id: 'org-1', name: 'Org One', is_archived: false },
+        { id: 'org-2', name: 'Org Two', is_archived: false },
+      ];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({
+        data: { user_id: 'user-123', active_org_id: 'org-2' },
+        error: null,
+      });
+
+      render(<TestOrgComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('activeOrgId')).toHaveTextContent('org-2');
+      });
+    });
+
+    it('should fall back to first org when DB preference refers to an org not in list', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [{ id: 'org-1', name: 'Org One', is_archived: false }];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({
+        data: { user_id: 'user-123', active_org_id: 'deleted-org-99' },
+        error: null,
+      });
+
+      render(<TestOrgComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('activeOrgId')).toHaveTextContent('org-1');
+      });
+    });
+
+    it('should fall back to first org when no DB preference exists', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [
+        { id: 'org-1', name: 'Org One', is_archived: false },
+        { id: 'org-2', name: 'Org Two', is_archived: false },
+      ];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+
+      render(<TestOrgComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('activeOrgId')).toHaveTextContent('org-1');
+      });
+    });
+  });
+
+  describe('DB persistence - setActiveOrg fire-and-forget upsert', () => {
+    it('should update local state synchronously and call upsertUserPreferences without awaiting', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [
+        { id: 'org-1', name: 'Org One', is_archived: false },
+        { id: 'org-2', name: 'Org Two', is_archived: false },
+      ];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+      mockOrgService.upsertUserPreferences = jest.fn().mockResolvedValue({ data: null, error: null });
+
+      const { result } = renderHook(() => useOrg(), { wrapper: TestWrapper });
+
+      await waitFor(() => expect(result.current.activeOrg?.id).toBe('org-1'));
+
+      act(() => {
+        result.current.setActiveOrg('org-2');
+      });
+
+      // Local state updates synchronously
+      expect(result.current.activeOrg?.id).toBe('org-2');
+      // upsert is called (fire-and-forget)
+      expect(mockOrgService.upsertUserPreferences).toHaveBeenCalledWith('org-2');
+    });
+  });
+
+  describe('DB persistence - no localStorage references', () => {
+    it('should not read from localStorage on load', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      localStorage.setItem('showrunner_active_org', 'org-2'); // legacy value
+      const orgs = [
+        { id: 'org-1', name: 'Org One', is_archived: false },
+        { id: 'org-2', name: 'Org Two', is_archived: false },
+      ];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+
+      render(<TestOrgComponent />, { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        // Without DB preference, falls back to first org — ignores localStorage
+        expect(screen.getByTestId('activeOrgId')).toHaveTextContent('org-1');
+      });
+    });
+
+    it('should not write to localStorage on setActiveOrg', async () => {
+      mockAuthContext.user = { id: 'user-123' };
+      mockAuthContext.isAuthenticated = true;
+
+      const orgs = [
+        { id: 'org-1', name: 'Org One', is_archived: false },
+        { id: 'org-2', name: 'Org Two', is_archived: false },
+      ];
+      mockOrgService.getUserOrganizations.mockResolvedValueOnce({ data: orgs, error: null });
+      mockOrgService.getUserPreferences = jest.fn().mockResolvedValueOnce({ data: null, error: null });
+      mockOrgService.upsertUserPreferences = jest.fn().mockResolvedValue({ data: null, error: null });
+
+      const { result } = renderHook(() => useOrg(), { wrapper: TestWrapper });
+      await waitFor(() => expect(result.current.activeOrg?.id).toBe('org-1'));
+
+      const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
+
+      act(() => {
+        result.current.setActiveOrg('org-2');
+      });
+
+      expect(setItemSpy).not.toHaveBeenCalled();
+      setItemSpy.mockRestore();
     });
   });
 });

@@ -3,6 +3,7 @@ import type {
   Organization,
   OrganizationMember,
   OrgInvitation,
+  UserPreference,
   CreateOrgData,
   InviteMemberData,
   OrgRole,
@@ -143,6 +144,19 @@ export class OrgService {
       return { data: null, error: { message: 'User not authenticated' } };
     }
 
+    // Check for existing pending invite
+    const { data: existingInvite } = await this.supabaseClient
+      .from('org_invitations')
+      .select('id')
+      .eq('org_id', data.org_id)
+      .eq('invited_email', data.email)
+      .eq('status', 'pending')
+      .single();
+
+    if (existingInvite) {
+      return { data: null, error: { message: 'A pending invitation already exists for this email' } };
+    }
+
     const token = crypto.randomUUID();
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
@@ -239,6 +253,81 @@ export class OrgService {
       .single();
 
     return { data: member, error: null };
+  }
+
+  // --- Feature 007: User preferences (DB persistence) ---
+
+  async getUserPreferences(): Promise<{ data: UserPreference | null; error: any }> {
+    const userId = await this.getCurrentUserId();
+    if (!userId) return { data: null, error: { message: 'User not authenticated' } };
+    const { data, error } = await this.supabaseClient
+      .from('user_preferences')
+      .select('*')
+      .eq('user_id', userId)
+      .single();
+    if (error?.code === 'PGRST116') return { data: null, error: null };
+    return { data, error };
+  }
+
+  async upsertUserPreferences(activeOrgId: string): Promise<{ data: UserPreference | null; error: any }> {
+    const userId = await this.getCurrentUserId();
+    if (!userId) return { data: null, error: { message: 'User not authenticated' } };
+    const { data, error } = await this.supabaseClient
+      .from('user_preferences')
+      .upsert({ user_id: userId, active_org_id: activeOrgId, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+      .select()
+      .single();
+    return { data, error };
+  }
+
+  // --- Feature 007: Email-to-userId lookup ---
+
+  async getUserIdByEmail(email: string): Promise<{ data: string | null; error: any }> {
+    const { data, error } = await this.supabaseClient
+      .rpc('get_user_id_by_email', { lookup_email: email });
+    return { data: data ?? null, error };
+  }
+
+  // --- Feature 007: Add existing user directly ---
+
+  async addExistingMember(orgId: string, userId: string, invitedBy: string): Promise<{ data: OrganizationMember | null; error: any }> {
+    const currentUserId = await this.getCurrentUserId();
+    if (!currentUserId) return { data: null, error: { message: 'User not authenticated' } };
+    const { data, error } = await this.supabaseClient
+      .from('organization_members')
+      .insert({ org_id: orgId, user_id: userId, role: 'producer-user' as OrgRole, is_active: true, invited_by: invitedBy })
+      .select()
+      .single();
+    return { data, error };
+  }
+
+  // --- Feature 007: Read-only token lookup (no consumption) ---
+
+  async getInvitationByToken(token: string): Promise<{ data: OrgInvitation | null; error: any }> {
+    const { data, error } = await this.supabaseClient
+      .from('org_invitations')
+      .select('*')
+      .eq('token', token)
+      .single();
+    if (error || !data) return { data: null, error };
+    if (data.status === 'revoked' || data.status === 'accepted') return { data: null, error: null };
+    if (new Date(data.expires_at) < new Date()) return { data: null, error: null };
+    return { data, error: null };
+  }
+
+  // --- Feature 007: Resend invitation with new token ---
+
+  async resendInvitation(invitationId: string): Promise<{ data: OrgInvitation | null; error: any }> {
+    const newToken = crypto.randomUUID();
+    const newExpiry = new Date();
+    newExpiry.setDate(newExpiry.getDate() + 7);
+    const { data, error } = await this.supabaseClient
+      .from('org_invitations')
+      .update({ token: newToken, expires_at: newExpiry.toISOString(), status: 'pending' })
+      .eq('id', invitationId)
+      .select()
+      .single();
+    return { data, error };
   }
 }
 

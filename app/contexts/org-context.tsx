@@ -3,8 +3,6 @@ import { orgService } from '../services/org-service';
 import { useAuth } from './supabase-auth-context';
 import type { Organization } from '~/types/org-types';
 
-const STORAGE_KEY = 'showrunner_active_org';
-
 interface OrgContextType {
   activeOrg: Organization | null;
   organizations: Organization[];
@@ -30,25 +28,24 @@ export const OrgProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setIsLoading(true);
     try {
-      const { data, error } = await orgService.getUserOrganizations();
-      if (error || !data) {
-        console.error('Error loading organizations:', error);
+      const [orgsResult, prefsResult] = await Promise.all([
+        orgService.getUserOrganizations(),
+        orgService.getUserPreferences(),
+      ]);
+      if (orgsResult.error || !orgsResult.data) {
+        console.error('Error loading organizations:', orgsResult.error);
         setOrganizations([]);
         setActiveOrgState(null);
         return;
       }
 
+      const data = orgsResult.data;
       setOrganizations(data);
 
-      // Restore from localStorage or auto-select first
-      const savedOrgId = localStorage.getItem(STORAGE_KEY);
+      // Restore from DB preference or auto-select first
+      const savedOrgId = prefsResult.data?.active_org_id;
       const savedOrg = savedOrgId ? data.find(o => o.id === savedOrgId) : null;
-      const selected = savedOrg ?? data[0] ?? null;
-      setActiveOrgState(selected);
-
-      if (selected) {
-        localStorage.setItem(STORAGE_KEY, selected.id);
-      }
+      setActiveOrgState(savedOrg ?? data[0] ?? null);
     } catch (err) {
       console.error('Error loading organizations:', err);
       setOrganizations([]);
@@ -66,7 +63,7 @@ export const OrgProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const org = organizations.find(o => o.id === orgId);
     if (!org) return; // Ignore unknown org IDs
     setActiveOrgState(org);
-    localStorage.setItem(STORAGE_KEY, orgId);
+    orgService.upsertUserPreferences(orgId); // fire-and-forget
   }, [organizations]);
 
   const value: OrgContextType = {
