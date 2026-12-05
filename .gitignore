@@ -10,6 +10,7 @@ tsconfig.tsbuildinfo
 
 # Environment variables (contains sensitive API keys)
 .env.local
+.env.test
 .env.staging
 .env.production
 .env.*.local
