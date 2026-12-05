@@ -4,7 +4,7 @@
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { NavBar } from '../nav-bar';
 import type { Role, Permission } from '../../contexts/role-context';
 
@@ -161,18 +161,24 @@ describe('NavBar Component', () => {
         expect(signInButton).toBeDisabled();
       });
 
-      it('should redirect to login when sign in clicked', async () => {
+      it('should navigate to login via React Router when sign in clicked', async () => {
         const user = userEvent.setup();
+        const LocationProbe = () => {
+          const loc = useLocation();
+          return <div data-testid="current-location">{loc.pathname}</div>;
+        };
 
         render(
           <TestWrapper>
             <NavBar />
+            <LocationProbe />
           </TestWrapper>
         );
 
         await user.click(screen.getByRole('button', { name: 'Sign In' }));
-        
-        expect(mockLocationAssign).toHaveBeenCalledWith('/login');
+
+        expect(screen.getByTestId('current-location')).toHaveTextContent('/login');
+        expect(mockLocationAssign).not.toHaveBeenCalled();
       });
 
       it('should link brand to home page when not authenticated', () => {

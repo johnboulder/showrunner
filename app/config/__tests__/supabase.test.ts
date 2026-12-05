@@ -87,6 +87,18 @@ describe('Supabase Configuration', () => {
       expect(supabaseConfig.supabase.auth).toBeDefined();
       expect(supabaseConfig.supabase.from).toBeDefined();
     });
+
+    it('should build subpath-safe app URLs with buildAppUrl', () => {
+      expect(
+        supabaseConfig.buildAppUrl('/auth/verify', 'https://example.github.io', '/showrunner/')
+      ).toBe('https://example.github.io/showrunner/auth/verify');
+      expect(
+        supabaseConfig.buildAppUrl('/', 'http://localhost:5173', '/')
+      ).toBe('http://localhost:5173/');
+      expect(
+        supabaseConfig.buildAppUrl('/auth/verify', 'https://example.github.io', '/showrunner')
+      ).toBe('https://example.github.io/showrunner/auth/verify');
+    });
   });
 
   describe('Auth Helpers', () => {
@@ -101,7 +113,7 @@ describe('Supabase Configuration', () => {
           email: 'test@example.com',
           password: 'password123',
           options: {
-            emailRedirectTo: 'http://localhost:3000'
+            emailRedirectTo: 'http://localhost:3000/'
           }
         });
         expect(result).toEqual(mockResponse);

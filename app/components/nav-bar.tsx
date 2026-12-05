@@ -1,5 +1,5 @@
 import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootstrap';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../contexts/supabase-auth-context';
 import { useRole, PERMISSIONS } from '../contexts/role-context';
 import { OrgSwitcher } from './org-switcher';
@@ -13,6 +13,7 @@ const getShowsNavTarget = (isProducer: boolean, isPerformer: boolean): string =>
 
 export function NavBar() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isAuthenticated, signOut, isLoading } = useAuth();
   const { role, hasPermission, isAdmin, isModerator, isProducer, isPerformer } = useRole();
 
@@ -31,7 +32,7 @@ export function NavBar() {
   };
 
   const handleSignIn = () => {
-    window.location.href = '/login';
+    navigate('/login');
   };
 
   const getUserDisplayName = () => {

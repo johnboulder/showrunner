@@ -36,6 +36,7 @@ Object.defineProperty(globalThis, 'import', {
     meta: {
       env: {
         DEV: IS_DEV,
+        BASE_URL: '/',
         VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
         VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
       }
@@ -48,6 +49,7 @@ Object.defineProperty(globalThis, 'import', {
 // @ts-ignore
 globalThis.__IMPORT_META_ENV__ = {
   DEV: IS_DEV,
+  BASE_URL: '/',
   VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
   VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
 };

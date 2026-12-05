@@ -44,6 +44,27 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   }
 })
 
+function readBaseUrl(): string {
+  try {
+    if (import.meta.env.BASE_URL) return import.meta.env.BASE_URL;
+  } catch {
+    // Not in a context that supports import.meta
+  }
+  return (globalThis as any)?.import?.meta?.env?.BASE_URL || '/';
+}
+
+export function buildAppUrl(
+  path: string,
+  origin: string = typeof window !== 'undefined' ? window.location.origin : '',
+  baseUrl: string = readBaseUrl()
+): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const cleanBase = baseUrl.replace(/^\/+|\/+$/g, '');
+  const cleanPath = path.replace(/^\/+/, '');
+  const prefix = cleanBase ? `/${cleanBase}` : '';
+  return cleanPath ? `${cleanOrigin}${prefix}/${cleanPath}` : `${cleanOrigin}${prefix}/`;
+}
+
 // Auth helper functions
 export const authHelpers = {
   signUp: async (email: string, password: string) => {
@@ -51,7 +72,7 @@ export const authHelpers = {
       email,
       password,
       options: {
-        emailRedirectTo: window.location.origin
+        emailRedirectTo: buildAppUrl('/')
       }
     })
     return { data, error }
@@ -72,7 +93,7 @@ export const authHelpers = {
 
   resetPassword: async (email: string) => {
     const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/verify`
+      redirectTo: buildAppUrl('/auth/verify')
     })
     return { data, error }
   },

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "react-router build",
+    "build:pages": "react-router build && node scripts/copy-spa-404.js",
     "dev": "react-router dev",
     "dev:local": "node scripts/dev-with-env.js local",
     "dev:test": "node scripts/dev-with-env.js test",
