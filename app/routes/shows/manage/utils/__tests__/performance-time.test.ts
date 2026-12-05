@@ -1,4 +1,9 @@
-import { parsePerformanceTime, formatTotalRuntime } from '../performance-time';
+import {
+  DEFAULT_PERFORMANCE_TIME,
+  parsePerformanceTime,
+  normalizePerformanceTime,
+  formatTotalRuntime,
+} from '../performance-time';
 
 describe('parsePerformanceTime', () => {
   describe('valid inputs', () => {
@@ -48,8 +53,9 @@ describe('parsePerformanceTime', () => {
       expect(parsePerformanceTime('-5m')).toBe(0);
     });
 
-    it('should return 0 for plain numbers without unit', () => {
-      expect(parsePerformanceTime('5')).toBe(0);
+    it('should parse plain positive integers as minutes', () => {
+      expect(parsePerformanceTime('5')).toBe(5);
+      expect(parsePerformanceTime(' 10 ')).toBe(10);
     });
 
     it('should return 0 for wrong unit', () => {
@@ -93,5 +99,30 @@ describe('formatTotalRuntime', () => {
 
   it('should format 180 minutes as "3h"', () => {
     expect(formatTotalRuntime(180)).toBe('3h');
+  });
+});
+
+describe('normalizePerformanceTime', () => {
+  it('normalizes bare positive integers to "{n}m"', () => {
+    expect(normalizePerformanceTime('10')).toBe('10m');
+    expect(normalizePerformanceTime(' 15 ')).toBe('15m');
+  });
+
+  it('preserves valid "{n}m" and "{n}h" strings', () => {
+    expect(normalizePerformanceTime('8m')).toBe('8m');
+    expect(normalizePerformanceTime('1h')).toBe('1h');
+  });
+
+  it('returns null for empty, zero, or invalid inputs', () => {
+    expect(normalizePerformanceTime('')).toBeNull();
+    expect(normalizePerformanceTime('   ')).toBeNull();
+    expect(normalizePerformanceTime('0')).toBeNull();
+    expect(normalizePerformanceTime('0m')).toBeNull();
+    expect(normalizePerformanceTime('abc')).toBeNull();
+    expect(normalizePerformanceTime('-5m')).toBeNull();
+  });
+
+  it('exports DEFAULT_PERFORMANCE_TIME as "10m"', () => {
+    expect(DEFAULT_PERFORMANCE_TIME).toBe('10m');
   });
 });
