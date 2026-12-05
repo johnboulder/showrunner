@@ -1,0 +1,225 @@
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { FaPlus, FaExclamationTriangle } from 'react-icons/fa';
+import type { PerformerProfile } from '~/services/performer-service';
+import type { PerformerStats } from '../utils/performer-stats';
+
+export type PerformerTypeaheadSelection =
+  | { type: 'existing'; performer: PerformerProfile }
+  | { type: 'new'; stageName: string };
+
+export interface PerformerTypeaheadProps {
+  performers: PerformerProfile[];
+  statsMap: Map<string, PerformerStats>;
+  activePerformerIdsOnDate: Set<string>;
+  initialValue?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+  onSelect: (selection: PerformerTypeaheadSelection) => void;
+  onCancel: () => void;
+}
+
+type TypeaheadItem =
+  | { kind: 'existing'; performer: PerformerProfile; disabled: boolean }
+  | { kind: 'new'; stageName: string; disabled: false };
+
+const MAX_SUGGESTIONS = 8;
+
+function formatShortDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return date.toLocaleDateString();
+}
+
+export function PerformerTypeahead({
+  performers,
+  statsMap,
+  activePerformerIdsOnDate,
+  initialValue = '',
+  placeholder = 'Type performer name...',
+  autoFocus = true,
+  onSelect,
+  onCancel,
+}: PerformerTypeaheadProps) {
+  const [query, setQuery] = useState(initialValue);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocus && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [autoFocus]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const items: TypeaheadItem[] = useMemo(() => {
+    const matched = performers
+      .filter((p) => {
+        const name = (p.stageName ?? '').trim().toLowerCase();
+        if (!name) return false;
+        if (!normalizedQuery) return true;
+        return name.includes(normalizedQuery);
+      })
+      .sort((a, b) => {
+        const nameA = (a.stageName ?? '').trim().toLowerCase();
+        const nameB = (b.stageName ?? '').trim().toLowerCase();
+
+        if (normalizedQuery) {
+          const prefixA = nameA.startsWith(normalizedQuery) ? 0 : 1;
+          const prefixB = nameB.startsWith(normalizedQuery) ? 0 : 1;
+          if (prefixA !== prefixB) return prefixA - prefixB;
+        }
+
+        const bookedA = statsMap.get(a.id)?.bookedCount ?? 0;
+        const bookedB = statsMap.get(b.id)?.bookedCount ?? 0;
+        if (bookedA !== bookedB) return bookedB - bookedA;
+
+        return nameA.localeCompare(nameB);
+      });
+
+    const hasExactMatch =
+      normalizedQuery.length > 0 &&
+      performers.some((p) => (p.stageName ?? '').trim().toLowerCase() === normalizedQuery);
+
+    const visibleExisting: TypeaheadItem[] = matched.slice(0, MAX_SUGGESTIONS).map((performer) => ({
+      kind: 'existing',
+      performer,
+      disabled: activePerformerIdsOnDate.has(performer.id),
+    }));
+
+    if (normalizedQuery.length > 0 && !hasExactMatch) {
+      visibleExisting.push({
+        kind: 'new',
+        stageName: query.trim(),
+        disabled: false,
+      });
+    }
+
+    return visibleExisting;
+  }, [performers, statsMap, activePerformerIdsOnDate, normalizedQuery, query]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [normalizedQuery, items.length]);
+
+  const commitItem = (item: TypeaheadItem | undefined) => {
+    if (!item || item.disabled) return;
+    if (item.kind === 'existing') {
+      onSelect({ type: 'existing', performer: item.performer });
+    } else {
+      onSelect({ type: 'new', stageName: item.stageName });
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (items.length > 0) {
+        setHighlightedIndex((prev) => (prev + 1) % items.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (items.length > 0) {
+        setHighlightedIndex((prev) => (prev - 1 + items.length) % items.length);
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      commitItem(items[highlightedIndex]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      onCancel();
+    }
+  };
+
+  return (
+    <div className="performer-typeahead position-relative w-100">
+      <input
+        ref={inputRef}
+        type="text"
+        role="combobox"
+        aria-expanded={items.length > 0}
+        aria-autocomplete="list"
+        className="performer-typeahead-input form-control form-control-sm"
+        value={query}
+        placeholder={placeholder}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onBlur={onCancel}
+      />
+      {items.length > 0 && (
+        <div role="listbox" className="performer-typeahead-menu">
+          {items.map((item, idx) => {
+            const isHighlighted = idx === highlightedIndex;
+            if (item.kind === 'existing') {
+              const stats = statsMap.get(item.performer.id);
+              const bookedCount = stats?.bookedCount ?? 0;
+              const dropCount = stats?.dropCount ?? 0;
+              const lastDate = stats?.lastBookedDate ? formatShortDate(stats.lastBookedDate) : null;
+              const hasHistory = bookedCount > 0 || dropCount > 0;
+
+              return (
+                <div
+                  key={item.performer.id}
+                  role="option"
+                  aria-selected={isHighlighted}
+                  aria-disabled={item.disabled ? 'true' : undefined}
+                  className={`performer-typeahead-option${isHighlighted ? ' is-highlighted' : ''}${
+                    item.disabled ? ' is-disabled' : ''
+                  }`}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    commitItem(item);
+                  }}
+                >
+                  <span className="performer-typeahead-name">
+                    {item.performer.stageName}
+                  </span>
+                  <span className="performer-typeahead-meta">
+                    {item.disabled ? (
+                      <span className="text-muted">Already on this date</span>
+                    ) : hasHistory ? (
+                      <>
+                        <span>Booked {bookedCount}× · </span>
+                        <span className={dropCount > 0 ? 'text-danger fw-semibold' : undefined}>
+                          {dropCount > 0 && <FaExclamationTriangle className="me-1" aria-hidden="true" />}
+                          {dropCount} drops
+                        </span>
+                        {lastDate && <span> · Last: {lastDate}</span>}
+                      </>
+                    ) : (
+                      <span>No bookings yet</span>
+                    )}
+                  </span>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={`new-${item.stageName}`}
+                role="option"
+                aria-selected={isHighlighted}
+                className={`performer-typeahead-option performer-typeahead-add${
+                  isHighlighted ? ' is-highlighted' : ''
+                }`}
+                onMouseEnter={() => setHighlightedIndex(idx)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commitItem(item);
+                }}
+              >
+                <span className="d-inline-flex align-items-center gap-1">
+                  <FaPlus aria-hidden="true" />
+                  <span>Add &quot;{item.stageName}&quot;</span>
+                </span>
+                <span className="performer-typeahead-meta">Enter</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
