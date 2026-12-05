@@ -1,626 +1,390 @@
 import React from 'react';
-import {render, screen, waitFor} from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {useParams, useNavigate} from 'react-router';
+import { useParams, useNavigate } from 'react-router';
 import ManageShow from '../manage-shows';
-import {showsService} from '~/services/shows-service';
-import {performerService} from '~/services/performer-service';
+import { showsService } from '~/services/shows-service';
+import { performerService } from '~/services/performer-service';
+import { contactLogService } from '~/services/contact-log-service';
 
-// Mock the router hooks
 jest.mock('react-router', () => ({
   useParams: jest.fn(),
-  useNavigate: jest.fn()
+  useNavigate: jest.fn(),
 }));
 
-// Mock the shows service
-jest.mock('~/services/shows-service');
+jest.mock('~/services/shows-service', () => ({
+  showsService: {
+    getShows: jest.fn(),
+    createShow: jest.fn(),
+    getShowInstancesWithPerformers: jest.fn(),
+    getOrgBookingHistory: jest.fn(),
+    createShowInstance: jest.fn(),
+    deleteShowInstance: jest.fn(),
+    addPerformerToShowInstance: jest.fn(),
+    updateShowInstancePerformer: jest.fn(),
+    removePerformerFromShowInstance: jest.fn(),
+    updatePerformerBookingStatus: jest.fn(),
+    reorderShowInstancePerformers: jest.fn(),
+  },
+}));
 
-// Mock the performer service
-jest.mock('~/services/performer-service');
+jest.mock('~/services/performer-service', () => ({
+  performerService: {
+    listAllPerformers: jest.fn(),
+    findOrCreatePerformerByName: jest.fn(),
+  },
+}));
 
-// Mock the contact log service
 jest.mock('~/services/contact-log-service', () => ({
   contactLogService: {
-    getContactSummaries: jest.fn().mockResolvedValue({ data: [], error: null }),
+    getContactSummaries: jest.fn(),
     sendConfirmationRequest: jest.fn(),
-  }
+  },
 }));
 
-// Mock the config - must be done before defining stable mocks
-jest.mock('~/config/supabase', () => ({
-  supabase: {auth: {}, from: jest.fn()},
-  authHelpers: {} as any
-}));
-
-// Mock auth context
-jest.mock('~/contexts/supabase-auth-context', () => ({
-  useAuth: () => ({
-    user: { id: 'user-1', email: 'test@example.com' },
-    session: { access_token: 'test-token' },
-    isLoading: false
+jest.mock('~/contexts/org-context', () => ({
+  useOrg: () => ({
+    activeOrg: { id: 'org-1', name: 'Test Org' },
+    organizations: [{ id: 'org-1', name: 'Test Org' }],
+    isLoading: false,
+    setActiveOrg: jest.fn(),
+    refreshOrganizations: jest.fn(),
   }),
-  SupabaseAuthProvider: ({ children }: any) => children
 }));
 
-// Mock role context
-jest.mock('~/contexts/role-context', () => ({
-  useRole: () => ({
-    role: 'user',
-    isAdmin: false,
-    isLoading: false
-  }),
-  RoleProvider: ({ children }: any) => children
-}));
-
-// Mock ProtectedRoute
 jest.mock('~/components/protected-route', () => ({
-  ProtectedRoute: ({children}: { children: React.ReactNode }) => <div data-testid="protected-route">{children}</div>
+  ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-
-// Don't mock ShowInstanceCard or EditableList - use real components for user interactions
 
 const mockUseParams = useParams as jest.MockedFunction<typeof useParams>;
 const mockUseNavigate = useNavigate as jest.MockedFunction<typeof useNavigate>;
-const mockShowsService = showsService as jest.Mocked<typeof showsService>;
-const mockPerformerService = performerService as jest.Mocked<typeof performerService>;
+const mockShows = showsService as jest.Mocked<typeof showsService>;
+const mockPerformers = performerService as jest.Mocked<typeof performerService>;
+const mockContacts = contactLogService as jest.Mocked<typeof contactLogService>;
 
-describe('ManageShow - User Event Integration Tests', () => {
-  const mockNavigate = jest.fn();
-
+describe('ManageShow User Interactions (Time Edit, Backup Promote, Roster Drawer)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseParams.mockReturnValue({ showId: 'show-1' });
+    mockUseNavigate.mockReturnValue(jest.fn());
+    mockContacts.getContactSummaries.mockResolvedValue({ data: [], error: null });
 
-    mockUseParams.mockReturnValue({showId: 'test-show-id'});
-    mockUseNavigate.mockReturnValue(mockNavigate);
-
-    // Default successful service mocks
-    mockShowsService.getShows.mockResolvedValue({
-      data: [{
-        id: 'test-show-id',
-        created_by: 'user-1',
-        title: 'Test Show',
-        description: 'A test show for testing',
-        created_at: '2023-01-01T00:00:00.000Z',
-        updated_at: '2023-01-01T00:00:00.000Z'
-      }],
-      error: null
-    });
-
-    mockShowsService.getShowInstances.mockResolvedValue({
-      data: [{
-        id: 'instance-1',
-        show_id: 'test-show-id',
-        created_by: 'user-1',
-        show_date: '2023-12-25T19:00:00.000Z',
-        notes: 'Christmas show',
-        created_at: '2023-01-01T00:00:00.000Z',
-        updated_at: '2023-01-01T00:00:00.000Z'
-      }],
-      error: null
-    });
-
-    mockShowsService.getShowInstancePerformers.mockResolvedValue({
-      data: [],
-      error: null
-    });
-
-    mockShowsService.deleteShowInstance.mockResolvedValue({error: null});
-  });
-
-  describe('Adding Performers', () => {
-    it('should add a performer using real user interactions', async () => {
-      const user = userEvent.setup();
-
-      mockPerformerService.findOrCreatePerformerByName.mockResolvedValue({
-        data: {id: 'new-perf-id', stageName: 'John Doe', userId: 'user-1', specialties: []},
-        error: null
-      });
-
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({data: [], error: null}) // Initial load
-        .mockResolvedValueOnce({data: [], error: null}) // Fetch for save
-        .mockResolvedValueOnce({ // Reload after save
-          data: [{
-            id: 'new-perf-instance-id',
-            show_instance_id: 'instance-1',
-            performer_id: 'new-perf-id',
-            position: 0,
-            booking_status: 'pending' as const,
-            payment_currency: 'USD',
-            payment_status: 'unpaid' as const,
-            invited_at: '2023-01-01T00:00:00.000Z',
-            created_at: '2023-01-01T00:00:00.000Z',
-            updated_at: '2023-01-01T00:00:00.000Z',
-            notes: 'John Doe'
-          }],
-          error: null
-        });
-
-      mockShowsService.addPerformerToShowInstance.mockResolvedValue({
-        data: {
-          id: 'new-perf-instance-id',
-          show_instance_id: 'instance-1',
-          performer_id: 'new-perf-id',
-          position: 0,
-          booking_status: 'pending' as const,
-          payment_currency: 'USD',
-          payment_status: 'unpaid' as const,
-          invited_at: '2023-01-01T00:00:00.000Z',
-          created_at: '2023-01-01T00:00:00.000Z',
-          updated_at: '2023-01-01T00:00:00.000Z',
-          notes: 'John Doe'
+    mockShows.getShows.mockResolvedValue({
+      data: [
+        {
+          id: 'show-1',
+          created_by: 'u1',
+          org_id: 'org-1',
+          title: 'Monthly Show',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
         },
-        error: null
-      });
-
-      render(<ManageShow/>);
-
-      // Wait for the page to load
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
-
-      // Look for the "+ Add item" button
-      const addButton = await screen.findByTestId('add-item-button');
-      await user.click(addButton);
-
-      // Type in the performer name
-      const input = screen.getByRole('textbox');
-      expect(input).toHaveValue('');
-      await user.type(input, 'John Doe');
-      await user.keyboard('{Enter}');
-
-      // Wait for "Save Changes" button
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
-
-      // Click save
-      await user.click(screen.getByTestId('save-changes-button'));
-
-      // Verify the performer service was called
-      await waitFor(() => {
-        expect(mockPerformerService.findOrCreatePerformerByName).toHaveBeenCalledWith('John Doe');
-      });
-
-      // Verify the show service was called
-      await waitFor(() => {
-        expect(mockShowsService.addPerformerToShowInstance).toHaveBeenCalledWith({
-          show_instance_id: 'instance-1',
-          performer_id: 'new-perf-id',
-          position: 0,
-          booking_status: 'pending',
-          payment_currency: 'USD',
-          payment_status: 'unpaid',
-          performance_time: '8m',
-        });
-      });
+      ],
+      error: null,
     });
-
-    it('should add multiple performers', async () => {
-      const user = userEvent.setup();
-
-      mockPerformerService.findOrCreatePerformerByName
-        .mockResolvedValueOnce({
-          data: {id: 'perf-1', stageName: 'Performer One', userId: 'user-1', specialties: []},
-          error: null
-        })
-        .mockResolvedValueOnce({
-          data: {id: 'perf-2', stageName: 'Performer Two', userId: 'user-1', specialties: []},
-          error: null
-        });
-
-      mockShowsService.addPerformerToShowInstance.mockResolvedValue({
-        data: {
-          id: 'new-id',
-          show_instance_id: 'instance-1',
-          performer_id: 'perf-1',
-          position: 0,
-          booking_status: 'pending' as const,
-          payment_currency: 'USD',
-          payment_status: 'unpaid' as const,
-          invited_at: '2023-01-01T00:00:00.000Z',
-          created_at: '2023-01-01T00:00:00.000Z',
-          updated_at: '2023-01-01T00:00:00.000Z',
-          notes: 'Test'
-        },
-        error: null
-      });
-
-      // Reset and setup getShowInstancePerformers for this test
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({data: [], error: null}) // Initial load
-        .mockResolvedValueOnce({data: [], error: null}) // Fetch for save
-        .mockResolvedValueOnce({
-          data: [
+    mockShows.getShowInstancesWithPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'inst-1',
+          show_id: 'show-1',
+          created_by: 'u1',
+          show_date: '2026-01-06T20:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performers: [
             {
-              id: 'perf1-id',
-              show_instance_id: 'instance-1',
-              performer_id: 'perf-1',
+              id: 'sip-1',
+              show_instance_id: 'inst-1',
+              performer_id: 'p-1',
               position: 0,
-              booking_status: 'pending' as const,
+              performance_role: null,
+              booking_status: 'confirmed',
               payment_currency: 'USD',
-              payment_status: 'unpaid' as const,
-              invited_at: '2023-01-01T00:00:00.000Z',
-              created_at: '2023-01-01T00:00:00.000Z',
-              updated_at: '2023-01-01T00:00:00.000Z',
-              notes: 'Performer One'
+              payment_status: 'unpaid',
+              performance_time: '10m',
+              invited_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              performer_profile: { id: 'p-1', user_id: '', stage_name: 'Claire Sundbye', specialties: [] },
             },
             {
-              id: 'perf2-id',
-              show_instance_id: 'instance-1',
-              performer_id: 'perf-2',
+              id: 'sip-backup',
+              show_instance_id: 'inst-1',
+              performer_id: 'p-2',
               position: 1,
-              booking_status: 'pending' as const,
+              performance_role: 'backup',
+              booking_status: 'pending',
               payment_currency: 'USD',
-              payment_status: 'unpaid' as const,
-              invited_at: '2023-01-01T00:00:00.000Z',
-              created_at: '2023-01-01T00:00:00.000Z',
-              updated_at: '2023-01-01T00:00:00.000Z',
-              notes: 'Performer Two'
-            }
-          ],
-          error: null
-        }); // Reload after save
-
-      render(<ManageShow/>);
-
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
-
-      // Add first performer
-      const addButton = await screen.findByTestId('add-item-button');
-      await user.click(addButton);
-
-      const firstInput = screen.getByRole('textbox');
-      await user.clear(firstInput);
-      await user.type(firstInput, 'Performer One');
-      await user.keyboard('{Enter}');
-
-      // Add second performer
-      await waitFor(() => expect(screen.getByTestId('add-item-button')).toBeInTheDocument());
-      await user.click(screen.getByTestId('add-item-button'));
-
-      const inputs = screen.getAllByRole('textbox');
-      const secondInput = inputs[inputs.length - 1];
-      await user.clear(secondInput);
-      await user.type(secondInput, 'Performer Two');
-      await user.keyboard('{Enter}');
-
-      // Verify both are visible
-      await waitFor(() => {
-        expect(screen.getByText('Performer One')).toBeInTheDocument();
-        expect(screen.getByText('Performer Two')).toBeInTheDocument();
-      });
-
-      // Verify Save Changes button appears
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
-    });
-
-    it('should add a second performer when one already exists in the DB', async () => {
-      // Scenario: Alice is already saved on the instance. User adds Bob.
-      // Expected: only Bob goes through findOrCreate + add; Alice is untouched and not removed.
-      const user = userEvent.setup();
-
-      const alicePerformer = {
-        id: 'sip-alice',
-        show_instance_id: 'instance-1',
-        performer_id: 'alice-id',
-        position: 0,
-        booking_status: 'pending' as const,
-        payment_currency: 'USD',
-        payment_status: 'unpaid' as const,
-        invited_at: '2023-01-01T00:00:00.000Z',
-        created_at: '2023-01-01T00:00:00.000Z',
-        updated_at: '2023-01-01T00:00:00.000Z',
-        performer_profile: {
-          id: 'alice-id',
-          user_id: 'alice-user-id',
-          stage_name: 'Alice Wonder',
-          bio: undefined,
-          specialties: [] as string[],
-          hourly_rate: undefined,
-          profile_image_url: undefined,
-        },
-      };
-
-      // Reset mocks whose Once-queues may be polluted by the previous test
-      // ('should add multiple performers' sets two unconsumed mockResolvedValueOnce
-      // on findOrCreatePerformerByName since it never clicks save).
-      // jest.clearAllMocks() only clears call counts, not the Once queue.
-      mockPerformerService.findOrCreatePerformerByName.mockReset();
-      mockShowsService.addPerformerToShowInstance.mockReset();
-
-      mockPerformerService.findOrCreatePerformerByName.mockResolvedValue({
-        data: { id: 'bob-id', stageName: 'Bob Builder', userId: 'user-1', specialties: [] },
-        error: null,
-      });
-
-      mockShowsService.addPerformerToShowInstance.mockResolvedValue({
-        data: {
-          id: 'sip-bob',
-          show_instance_id: 'instance-1',
-          performer_id: 'bob-id',
-          position: 1,
-          booking_status: 'pending' as const,
-          payment_currency: 'USD',
-          payment_status: 'unpaid' as const,
-          invited_at: '2023-01-01T00:00:00.000Z',
-          created_at: '2023-01-01T00:00:00.000Z',
-          updated_at: '2023-01-01T00:00:00.000Z',
-        },
-        error: null,
-      });
-
-      mockShowsService.removePerformerFromShowInstance.mockResolvedValue({ error: null });
-
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({ data: [alicePerformer], error: null }) // initial load
-        .mockResolvedValueOnce({ data: [alicePerformer], error: null }) // fetchForSave
-        .mockResolvedValueOnce({                                        // reload after save
-          data: [
-            alicePerformer,
-            {
-              id: 'sip-bob',
-              show_instance_id: 'instance-1',
-              performer_id: 'bob-id',
-              position: 1,
-              booking_status: 'pending' as const,
-              payment_currency: 'USD',
-              payment_status: 'unpaid' as const,
-              invited_at: '2023-01-01T00:00:00.000Z',
-              created_at: '2023-01-01T00:00:00.000Z',
-              updated_at: '2023-01-01T00:00:00.000Z',
-              performer_profile: {
-                id: 'bob-id',
-                user_id: 'user-1',
-                stage_name: 'Bob Builder',
-                bio: undefined,
-                specialties: [] as string[],
-                hourly_rate: undefined,
-                profile_image_url: undefined,
-              },
+              payment_status: 'unpaid',
+              performance_time: '10m',
+              invited_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              performer_profile: { id: 'p-2', user_id: '', stage_name: 'Luis Arrevalo', specialties: [] },
             },
           ],
-          error: null,
-        });
-
-      render(<ManageShow />);
-
-      // Alice is visible on load
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument();
-        expect(screen.getByText('Alice Wonder')).toBeInTheDocument();
-      });
-
-      // Add Bob as a second performer
-      const addButton = screen.getByTestId('add-item-button');
-      await user.click(addButton);
-
-      const inputs = screen.getAllByRole('textbox');
-      const newInput = inputs[inputs.length - 1];
-      await user.type(newInput, 'Bob Builder');
-      await user.keyboard('{Enter}');
-
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
-      await user.click(screen.getByTestId('save-changes-button'));
-
-      // findOrCreatePerformerByName called once only — Alice skips via the continue branch
-      await waitFor(() => {
-        expect(mockPerformerService.findOrCreatePerformerByName).toHaveBeenCalledTimes(1);
-        expect(mockPerformerService.findOrCreatePerformerByName).toHaveBeenCalledWith('Bob Builder');
-      });
-
-      // addPerformerToShowInstance called once only — for Bob at position 1
-      await waitFor(() => {
-        expect(mockShowsService.addPerformerToShowInstance).toHaveBeenCalledTimes(1);
-        expect(mockShowsService.addPerformerToShowInstance).toHaveBeenCalledWith(
-          expect.objectContaining({
-            show_instance_id: 'instance-1',
-            performer_id: 'bob-id',
-            position: 1,
-          })
-        );
-      });
-
-      // removePerformerFromShowInstance never called — Alice stays
-      expect(mockShowsService.removePerformerFromShowInstance).not.toHaveBeenCalled();
-
-      // Both performers visible in the UI after reload
-      await waitFor(() => {
-        expect(screen.getByText('Alice Wonder')).toBeInTheDocument();
-        expect(screen.getByText('Bob Builder')).toBeInTheDocument();
-      });
+        },
+      ],
+      error: null,
+    });
+    mockShows.getOrgBookingHistory.mockResolvedValue({
+      data: [
+        {
+          id: 'sip-1',
+          show_instance_id: 'inst-1',
+          performer_id: 'p-1',
+          booking_status: 'confirmed',
+          performance_role: null,
+          show_id: 'show-1',
+          show_date: '2026-01-06T20:00:00Z',
+        },
+      ],
+      error: null,
+    });
+    mockPerformers.listAllPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'p-1',
+          userId: null,
+          stageName: 'Claire Sundbye',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'p-2',
+          userId: null,
+          stageName: 'Luis Arrevalo',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      error: null,
     });
   });
 
-  describe('Editing Performers', () => {
-    it('should edit an existing performer name', async () => {
-      const user = userEvent.setup();
+  it('persists inline stage time updates, promotes backups, and opens Roster & Stats drawer', async () => {
+    const user = userEvent.setup();
+    mockShows.updateShowInstancePerformer.mockResolvedValue({ data: {} as any, error: null });
 
-      const existingPerformer = {
-        id: 'existing-id',
-        show_instance_id: 'instance-1',
-        performer_id: 'existing-perf-id',
-        position: 0,
-        booking_status: 'confirmed' as const,
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    // Edit stage time inline
+    await user.click(screen.getByRole('button', { name: /Stage time 10m/i }));
+    const timeInput = screen.getByLabelText(/Edit stage time for Claire Sundbye/i);
+    await user.clear(timeInput);
+    await user.type(timeInput, '15{Enter}');
+
+    await waitFor(() => {
+      expect(mockShows.updateShowInstancePerformer).toHaveBeenCalledWith('sip-1', {
+        performance_time: '15m',
+      });
+    });
+
+    // Promote backup
+    await user.click(screen.getByRole('button', { name: /Promote Luis Arrevalo to lineup/i }));
+    await waitFor(() => {
+      expect(mockShows.updateShowInstancePerformer).toHaveBeenCalledWith('sip-backup', {
+        performance_role: null,
+        booking_status: 'pending',
+        position: 1,
+      });
+    });
+
+    // Open Roster & Stats drawer
+    await user.click(screen.getByRole('button', { name: /Roster & Stats/i }));
+    expect(await screen.findByText(/All Org Shows/i)).toBeInTheDocument();
+  });
+
+  it('removes a lineup slot, adds a backup, logs confirmation contact, and deletes a show date', async () => {
+    const user = userEvent.setup();
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    mockShows.removePerformerFromShowInstance.mockResolvedValue({ error: null });
+    mockShows.addPerformerToShowInstance.mockResolvedValue({
+      data: {
+        id: 'sip-backup-2',
+        show_instance_id: 'inst-1',
+        performer_id: 'p-3',
+        position: 2,
+        performance_role: 'backup',
+        booking_status: 'pending',
         payment_currency: 'USD',
-        payment_status: 'unpaid' as const,
-        invited_at: '2023-01-01T00:00:00.000Z',
-        created_at: '2023-01-01T00:00:00.000Z',
-        updated_at: '2023-01-01T00:00:00.000Z',
-        notes: 'Jane Smith',
-        performer_profile: {
-          id: 'existing-perf-id',
-          stage_name: 'Jane Smith',
-          userId: 'user-1',
-          specialties: []
-        }
-      };
+        payment_status: 'unpaid',
+        performance_time: '10m',
+        invited_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      error: null,
+    });
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValue({
+      data: {
+        id: 'p-3',
+        userId: null,
+        stageName: 'Victor Carlesi',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+    mockContacts.sendConfirmationRequest.mockResolvedValue({
+      data: {
+        id: 'cl-1',
+        show_instance_id: 'inst-1',
+        performer_id: 'p-1',
+        contacted_by: 'u1',
+        contact_type: 'email',
+        message_type: 'confirmation_request',
+        created_at: '2026-01-02T00:00:00Z',
+      },
+      error: null,
+    });
+    mockShows.deleteShowInstance.mockResolvedValue({ error: null });
 
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({data: [existingPerformer], error: null}) // Initial load
-        .mockResolvedValueOnce({data: [existingPerformer], error: null}) // Fetch for save
-        .mockResolvedValueOnce({data: [existingPerformer], error: null}); // Reload after save
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
 
-      render(<ManageShow/>);
+    // Log confirmation contact
+    await user.click(screen.getByRole('button', { name: /Log confirmation sent/i }));
+    await waitFor(() => {
+      expect(mockContacts.sendConfirmationRequest).toHaveBeenCalledWith('inst-1', 'p-1');
+    });
 
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
+    // Add backup performer
+    await user.click(screen.getByRole('button', { name: /\+ Add backup/i }));
+    await user.type(screen.getByPlaceholderText('Add backup performer...'), 'Victor Carlesi{Enter}');
+    await waitFor(() => {
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({
+          show_instance_id: 'inst-1',
+          performer_id: 'p-3',
+          performance_role: 'backup',
+        })
+      );
+    });
 
-      // Wait for performer to load
-      await waitFor(() => expect(screen.getByText('Jane Smith')).toBeInTheDocument());
+    // Remove lineup slot
+    await user.click(screen.getByRole('button', { name: /Remove Claire Sundbye from lineup/i }));
+    await waitFor(() => {
+      expect(mockShows.removePerformerFromShowInstance).toHaveBeenCalledWith('sip-1');
+    });
 
-      // Click to edit
-      await user.click(screen.getByText('Jane Smith'));
-
-      // Find and modify the input
-      const input = screen.getByRole('textbox') as HTMLInputElement;
-      expect(input.value).toBe('Jane Smith');
-
-      await user.clear(input);
-      await user.type(input, 'Jane Doe');
-      await user.keyboard('{Enter}');
-
-      // Verify Save Changes button appears
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
+    // Delete show date
+    await user.click(screen.getByTestId('delete-instance-button-inst-1'));
+    await waitFor(() => {
+      expect(mockShows.deleteShowInstance).toHaveBeenCalledWith('inst-1');
     });
   });
 
-  describe('Deleting Performers', () => {
-    it('should delete a performer and save', async () => {
-      const user = userEvent.setup();
-
-      const performerToDelete = {
-        id: 'delete-id',
-        show_instance_id: 'instance-1',
-        performer_id: 'delete-perf-id',
-        position: 0,
-        booking_status: 'confirmed' as const,
-        payment_currency: 'USD',
-        payment_status: 'unpaid' as const,
-        invited_at: '2023-01-01T00:00:00.000Z',
-        created_at: '2023-01-01T00:00:00.000Z',
-        updated_at: '2023-01-01T00:00:00.000Z',
-        notes: 'To Be Deleted',
-        performer_profile: {
-          id: 'delete-perf-id',
-          stage_name: 'To Be Deleted',
-          userId: 'user-1',
-          specialties: []
-        }
-      };
-
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({data: [performerToDelete], error: null}) // Initial load
-        .mockResolvedValueOnce({data: [performerToDelete], error: null}) // Fetch for save
-        .mockResolvedValueOnce({data: [], error: null}); // Reload after save
-
-      mockShowsService.removePerformerFromShowInstance.mockResolvedValue({error: null});
-
-      render(<ManageShow/>);
-
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
-
-      // Wait for performer to load
-      await waitFor(() => expect(screen.getByText('To Be Deleted')).toBeInTheDocument());
-
-      // Delete the performer - button is always visible when not editing
-      const deleteBtn = screen.getByTestId('delete-item-button-0');
-      expect(deleteBtn).toBeInTheDocument();
-      await user.click(deleteBtn);
-
-      // Verify Save Changes appears after deletion
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
-
-      // Save
-      await user.click(screen.getByTestId('save-changes-button'));
-
-      // Verify deletion was called
-      await waitFor(() => {
-        expect(mockShowsService.removePerformerFromShowInstance).toHaveBeenCalledWith('delete-id');
-      });
+  it('replaces an existing slot performer and reorders slots with Alt+ArrowDown', async () => {
+    const user = userEvent.setup();
+    mockShows.getShowInstancesWithPerformers.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'inst-1',
+          show_id: 'show-1',
+          created_by: 'u1',
+          show_date: '2026-01-06T20:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performers: [
+            {
+              id: 'sip-1',
+              show_instance_id: 'inst-1',
+              performer_id: 'p-1',
+              position: 0,
+              performance_role: null,
+              booking_status: 'confirmed',
+              payment_currency: 'USD',
+              payment_status: 'unpaid',
+              performance_time: '10m',
+              invited_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              performer_profile: { id: 'p-1', user_id: '', stage_name: 'Claire Sundbye', specialties: [] },
+            },
+            {
+              id: 'sip-2',
+              show_instance_id: 'inst-1',
+              performer_id: 'p-2',
+              position: 1,
+              performance_role: null,
+              booking_status: 'pending',
+              payment_currency: 'USD',
+              payment_status: 'unpaid',
+              performance_time: '10m',
+              invited_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              performer_profile: { id: 'p-2', user_id: '', stage_name: 'Luis Arrevalo', specialties: [] },
+            },
+          ],
+        },
+      ],
+      error: null,
     });
-  });
-
-  describe('Error Handling', () => {
-    it('should display error when save fails', async () => {
-      const user = userEvent.setup();
-
-      mockShowsService.getShowInstancePerformers.mockReset();
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({data: [], error: null})
-        .mockResolvedValueOnce({data: null, error: {message: 'Database error'}});
-
-      render(<ManageShow/>);
-
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
-
-      // Add a performer
-      const addButton = await screen.findByTestId('add-item-button');
-      await user.click(addButton);
-
-      const input = screen.getByRole('textbox');
-      await user.clear(input);
-      await user.type(input, 'Test Performer');
-      await user.keyboard('{Enter}');
-
-      // Wait and save
-      await waitFor(() => expect(screen.getByTestId('save-changes-button')).toBeInTheDocument());
-      await user.click(screen.getByTestId('save-changes-button'));
-
-      // Verify error appears - the error message will include "Failed to fetch existing performers"
-      await waitFor(() => {
-        const errorElement = screen.queryByText((content, element) => {
-          return element?.tagName.toLowerCase() === 'div' &&
-                 content.includes('Failed to fetch existing performers');
-        });
-        expect(errorElement).toBeInTheDocument();
-      }, { timeout: 3000 });
+    mockShows.reorderShowInstancePerformers.mockResolvedValue({ error: null });
+    mockShows.updateShowInstancePerformer.mockResolvedValue({ data: {} as any, error: null });
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValue({
+      data: {
+        id: 'p-9',
+        userId: null,
+        stageName: 'Tony Castro',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
     });
-  });
 
-  describe('Discard Changes', () => {
-    it('should revert instancePerformers to savedInstancePerformers when Discard is clicked', async () => {
-      const user = userEvent.setup();
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
 
-      mockPerformerService.findOrCreatePerformerByName.mockResolvedValue({
-        data: { id: 'new-perf-id', stageName: 'New Performer', userId: 'user-1', specialties: [] },
-        error: null,
+    // Keyboard reorder Alt+ArrowDown on slot 0
+    const cell0 = screen.getByTestId('lineup-slot-cell-0');
+    cell0.focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+
+    await waitFor(() => {
+      expect(mockShows.reorderShowInstancePerformers).toHaveBeenCalledWith([
+        { id: 'sip-2', position: 0 },
+        { id: 'sip-1', position: 1 },
+      ]);
+    });
+
+    // Replace performer in slot
+    await user.click(screen.getByRole('button', { name: 'Claire Sundbye' }));
+    const input = screen.getByPlaceholderText('Type performer name...');
+    await user.clear(input);
+    await user.type(input, 'Tony Castro{Enter}');
+
+    await waitFor(() => {
+      expect(mockShows.updateShowInstancePerformer).toHaveBeenCalledWith('sip-1', {
+        performer_id: 'p-9',
       });
-
-      mockShowsService.getShowInstancePerformers
-        .mockResolvedValueOnce({ data: [], error: null }); // initial load only
-
-      render(<ManageShow />);
-
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Test Show' })).toBeInTheDocument());
-
-      // Add a performer so the card becomes dirty
-      const addButton = await screen.findByTestId('add-item-button');
-      await user.click(addButton);
-
-      const input = screen.getByRole('textbox');
-      await user.type(input, 'New Performer');
-      await user.keyboard('{Enter}');
-
-      // Save and Discard buttons should appear
-      await waitFor(() => {
-        expect(screen.getByTestId('save-changes-button')).toBeInTheDocument();
-        expect(screen.getByTestId('discard-changes-button')).toBeInTheDocument();
-      });
-
-      // Click Discard
-      await user.click(screen.getByTestId('discard-changes-button'));
-
-      // Buttons should disappear (card is clean again)
-      await waitFor(() => {
-        expect(screen.queryByTestId('save-changes-button')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('discard-changes-button')).not.toBeInTheDocument();
-      });
-
-      // The newly added performer should be gone
-      expect(screen.queryByText('New Performer')).not.toBeInTheDocument();
     });
   });
 });
-

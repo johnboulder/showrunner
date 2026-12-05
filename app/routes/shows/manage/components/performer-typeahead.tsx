@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
 import { FaPlus, FaExclamationTriangle } from 'react-icons/fa';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerStats } from '../utils/performer-stats';
@@ -43,6 +43,7 @@ export function PerformerTypeahead({
   const [query, setQuery] = useState(initialValue);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
 
   useEffect(() => {
     if (autoFocus && inputRef.current) {
@@ -138,6 +139,7 @@ export function PerformerTypeahead({
         ref={inputRef}
         type="text"
         role="combobox"
+        aria-controls={listboxId}
         aria-expanded={items.length > 0}
         aria-autocomplete="list"
         className="performer-typeahead-input form-control form-control-sm"
@@ -148,7 +150,7 @@ export function PerformerTypeahead({
         onBlur={onCancel}
       />
       {items.length > 0 && (
-        <div role="listbox" className="performer-typeahead-menu">
+        <div id={listboxId} role="listbox" className="performer-typeahead-menu">
           {items.map((item, idx) => {
             const isHighlighted = idx === highlightedIndex;
             if (item.kind === 'existing') {

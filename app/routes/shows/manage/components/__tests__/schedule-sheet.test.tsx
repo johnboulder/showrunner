@@ -232,4 +232,25 @@ describe('ScheduleSheet', () => {
     await user.click(screen.getByRole('button', { name: /Roster & Stats/i }));
     expect(onOpenStatsDrawer).toHaveBeenCalledTimes(1);
   });
+
+  it('renders empty state when there are no show dates and toggles backups collapse and save state badges', async () => {
+    const user = userEvent.setup();
+    const onOpenCreateInstance = jest.fn();
+
+    const { rerender } = render(
+      <ScheduleSheet {...buildProps({ instances: [], saveState: 'saving', onOpenCreateInstance })} />
+    );
+
+    expect(screen.getByText(/No show dates scheduled yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/Saving/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Add First Show Date/i }));
+    expect(onOpenCreateInstance).toHaveBeenCalledTimes(1);
+
+    rerender(<ScheduleSheet {...buildProps({ saveState: 'error' })} />);
+    expect(screen.getByText(/Save failed/i)).toBeInTheDocument();
+
+    // Collapse backups section
+    await user.click(screen.getByRole('button', { name: /Collapse backups/i }));
+    expect(screen.queryByTestId('schedule-backups-row')).not.toBeInTheDocument();
+  });
 });

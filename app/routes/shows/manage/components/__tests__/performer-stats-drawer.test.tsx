@@ -86,5 +86,16 @@ describe('PerformerStatsDrawer', () => {
     const filteredRows = screen.getAllByRole('row').slice(1);
     expect(filteredRows).toHaveLength(1);
     expect(within(filteredRows[0]).getByText('Jarrell Scott Barnes')).toBeInTheDocument();
+
+    // Empty search result
+    await user.clear(screen.getByPlaceholderText(/Search performers/i));
+    await user.type(screen.getByPlaceholderText(/Search performers/i), 'Nonexistent');
+    expect(screen.getByText(/No matching performers found/i)).toBeInTheDocument();
+
+    // Clear search and toggle Last Booked + reverse direction
+    await user.clear(screen.getByPlaceholderText(/Search performers/i));
+    await user.click(screen.getByRole('button', { name: /Last Booked/i }));
+    await user.click(screen.getByRole('button', { name: /Last Booked/i }));
+    await user.click(screen.getByRole('button', { name: /Confirmed/i }));
   });
 });
