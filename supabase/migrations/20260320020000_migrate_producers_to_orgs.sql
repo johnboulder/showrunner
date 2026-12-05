@@ -152,7 +152,7 @@ ALTER TABLE public.user_roles ADD CONSTRAINT user_roles_check
 -- Update the audit log constraint too
 ALTER TABLE public.role_audit_log DROP CONSTRAINT IF EXISTS role_audit_log_new_role_check;
 ALTER TABLE public.role_audit_log ADD CONSTRAINT role_audit_log_new_role_check
-    CHECK (new_role IN ('admin', 'moderator', 'performer'));
+    CHECK (new_role IN ('admin', 'moderator', 'performer')) NOT VALID;
 
 -- Update the default role trigger to assign performer instead of producer
 CREATE OR REPLACE FUNCTION public.assign_default_role()
