@@ -1,0 +1,235 @@
+import React from 'react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ScheduleSheet, type ScheduleSheetProps } from '../schedule-sheet';
+import type { Show, ShowInstance, ShowInstancePerformer } from '~/services/shows-service';
+import type { PerformerProfile } from '~/services/performer-service';
+
+const show1: Show = {
+  id: 'show-1',
+  created_by: 'u1',
+  org_id: 'org-1',
+  title: '2026 Show Schedule',
+  description: 'Monthly showcase',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+const show2: Show = {
+  id: 'show-2',
+  created_by: 'u1',
+  org_id: 'org-1',
+  title: 'Late Night Open Mic',
+  created_at: '2026-01-02T00:00:00Z',
+  updated_at: '2026-01-02T00:00:00Z',
+};
+
+const instJan: ShowInstance = {
+  id: 'inst-jan',
+  show_id: 'show-1',
+  created_by: 'u1',
+  show_date: '2026-01-06T20:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+const instFeb: ShowInstance = {
+  id: 'inst-feb',
+  show_id: 'show-1',
+  created_by: 'u1',
+  show_date: '2026-02-03T20:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+const makeEntry = (
+  id: string,
+  instanceId: string,
+  performerId: string,
+  stageName: string,
+  position: number,
+  overrides: Partial<ShowInstancePerformer> = {}
+): ShowInstancePerformer => ({
+  id,
+  show_instance_id: instanceId,
+  performer_id: performerId,
+  position,
+  performance_role: null,
+  booking_status: 'confirmed',
+  payment_currency: 'USD',
+  payment_status: 'unpaid',
+  performance_time: '10m',
+  invited_at: '2026-01-01T00:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  performer_profile: {
+    id: performerId,
+    user_id: '',
+    stage_name: stageName,
+    specialties: [],
+  },
+  ...overrides,
+});
+
+const makeCatalog = (names: Array<[string, string]>): PerformerProfile[] =>
+  names.map(([id, stageName]) => ({
+    id,
+    userId: null,
+    stageName,
+    specialties: [],
+    experienceLevel: 'beginner',
+    currency: 'USD',
+    availabilityStatus: 'available',
+    location: {},
+    socialLinks: {},
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+  }));
+
+const buildProps = (overrides: Partial<ScheduleSheetProps> = {}): ScheduleSheetProps => ({
+  currentShow: show1,
+  allShows: [show1, show2],
+  instances: [instJan, instFeb],
+  instancePerformers: {
+    'inst-jan': [
+      makeEntry('s1', 'inst-jan', 'p1', 'Claire Sundbye', 0, { booking_status: 'confirmed', performance_time: '10m' }),
+      makeEntry('s2', 'inst-jan', 'p2', 'John McCombs', 1, { booking_status: 'confirmed', performance_time: '15m' }),
+      makeEntry('s3', 'inst-jan', 'p3', 'Dane Arden', 2, { booking_status: 'pending', performance_time: '10m' }),
+      makeEntry('s4', 'inst-jan', 'p4', 'Jarrell Scott Barnes', 3, { booking_status: 'dropped', performance_time: '15m' }),
+      makeEntry('b1', 'inst-jan', 'p5', 'Luis Arrevalo', 4, { performance_role: 'backup', booking_status: 'pending', performance_time: '10m' }),
+    ],
+    'inst-feb': [
+      makeEntry('s5', 'inst-feb', 'p1', 'Claire Sundbye', 0, { booking_status: 'confirmed', performance_time: '10m' }),
+    ],
+  },
+  performersCatalog: makeCatalog([
+    ['p1', 'Claire Sundbye'],
+    ['p2', 'John McCombs'],
+    ['p3', 'Dane Arden'],
+    ['p4', 'Jarrell Scott Barnes'],
+    ['p5', 'Luis Arrevalo'],
+  ]),
+  statsMap: new Map(),
+  contactSummaries: {},
+  saveState: 'saved',
+  onSwitchShow: jest.fn(),
+  onOpenCreateShow: jest.fn(),
+  onOpenCreateInstance: jest.fn(),
+  onDeleteInstance: jest.fn(),
+  onOpenStatsDrawer: jest.fn(),
+  onSelectSlotPerformer: jest.fn(),
+  onSlotStatusChange: jest.fn(),
+  onSlotTimeChange: jest.fn(),
+  onRemoveSlot: jest.fn(),
+  onReorderSlots: jest.fn(),
+  onAddBackup: jest.fn(),
+  onPromoteBackup: jest.fn(),
+  onLogConfirmationContact: jest.fn(),
+  ...overrides,
+});
+
+describe('ScheduleSheet', () => {
+  it('aligns unequal-length show columns to maxVisibleSlots + 1 trailing row and excludes dropped/backups from active runtime totals (Review Focus #3)', () => {
+    render(<ScheduleSheet {...buildProps()} />);
+
+    // Jan has 4 non-backup rows (3 active + 1 dropped); Feb has 1 -> 5 slot rows (#1..#5) rendered
+    const slotRows = screen.getAllByTestId(/^schedule-slot-row-/);
+    expect(slotRows).toHaveLength(5);
+
+    const summaryRow = screen.getByTestId('schedule-summary-row');
+    const summaryCells = within(summaryRow).getAllByRole('cell');
+    // index cell + Jan + Feb
+    expect(summaryCells[1]).toHaveTextContent('3 active (1 drop) · 35m');
+    expect(summaryCells[2]).toHaveTextContent('1 active · 10m');
+  });
+
+  it('toggles Show Dropped Inline off to hide dropped rows while preserving drop count in summary', async () => {
+    const user = userEvent.setup();
+    render(<ScheduleSheet {...buildProps()} />);
+
+    expect(screen.getByText('Jarrell Scott Barnes')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText(/Show Dropped Inline/i));
+
+    expect(screen.queryByText('Jarrell Scott Barnes')).not.toBeInTheDocument();
+    // Now maxVisibleSlots is 3 + 1 trailing row = 4 slot rows
+    expect(screen.getAllByTestId(/^schedule-slot-row-/)).toHaveLength(4);
+    const summaryRow = screen.getByTestId('schedule-summary-row');
+    expect(within(summaryRow).getAllByRole('cell')[1]).toHaveTextContent('3 active (1 drop) · 35m');
+  });
+
+  it('reorders slots via drag-and-drop within the same show column only', () => {
+    const onReorderSlots = jest.fn();
+    render(<ScheduleSheet {...buildProps({ onReorderSlots })} />);
+
+    const janRow0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[0];
+    const janRow2 = within(screen.getByTestId('schedule-slot-row-2')).getAllByTestId('lineup-slot-cell-2')[0];
+    const febRow0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[1];
+
+    const dataTransfer = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: jest.fn(),
+      getData: jest.fn(),
+    };
+
+    // Drag across columns (Jan -> Feb) should be ignored
+    fireEvent.dragStart(janRow0, { dataTransfer });
+    fireEvent.dragOver(febRow0, { dataTransfer });
+    fireEvent.drop(febRow0, { dataTransfer });
+    expect(onReorderSlots).not.toHaveBeenCalled();
+
+    // Drag within Jan (index 0 -> index 2)
+    fireEvent.dragStart(janRow0, { dataTransfer });
+    fireEvent.dragOver(janRow2, { dataTransfer });
+    fireEvent.drop(janRow2, { dataTransfer });
+    expect(onReorderSlots).toHaveBeenCalledWith('inst-jan', ['s2', 's3', 's1', 's4']);
+  });
+
+  it('renders collapsible Backups section with promote and remove actions', async () => {
+    const user = userEvent.setup();
+    const onPromoteBackup = jest.fn();
+    const onRemoveSlot = jest.fn();
+
+    render(<ScheduleSheet {...buildProps({ onPromoteBackup, onRemoveSlot })} />);
+
+    expect(screen.getByText('Luis Arrevalo')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Promote Luis Arrevalo to lineup/i }));
+    expect(onPromoteBackup).toHaveBeenCalledWith('inst-jan', 'b1');
+
+    await user.click(screen.getByRole('button', { name: /Remove backup Luis Arrevalo/i }));
+    expect(onRemoveSlot).toHaveBeenCalledWith('inst-jan', 'b1');
+  });
+
+  it('triggers toolbar actions for Show Switcher, + New Show, + Add Show Date, and Roster & Stats', async () => {
+    const user = userEvent.setup();
+    const onSwitchShow = jest.fn();
+    const onOpenCreateShow = jest.fn();
+    const onOpenCreateInstance = jest.fn();
+    const onOpenStatsDrawer = jest.fn();
+
+    render(
+      <ScheduleSheet
+        {...buildProps({
+          onSwitchShow,
+          onOpenCreateShow,
+          onOpenCreateInstance,
+          onOpenStatsDrawer,
+        })}
+      />
+    );
+
+    await user.selectOptions(screen.getByLabelText(/Select show/i), 'show-2');
+    expect(onSwitchShow).toHaveBeenCalledWith('show-2');
+
+    await user.click(screen.getByRole('button', { name: /New Show/i }));
+    expect(onOpenCreateShow).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Add Show Date/i }));
+    expect(onOpenCreateInstance).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Roster & Stats/i }));
+    expect(onOpenStatsDrawer).toHaveBeenCalledTimes(1);
+  });
+});

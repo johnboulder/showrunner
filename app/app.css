@@ -35,3 +35,368 @@ body {
 .navbar-collapse.collapsing {
   visibility: visible !important;
 }
+
+/* ===== Spreadsheet Show Planner ===== */
+.schedule-sheet-shell {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.schedule-sheet-toolbar {
+  background: #1e293b;
+  color: #f8fafc;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.schedule-sheet-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - 210px);
+}
+
+.schedule-sheet-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+.schedule-sheet-table th,
+.schedule-sheet-table td {
+  border-right: 1px solid #d1d5db;
+  border-bottom: 1px solid #d1d5db;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.schedule-sheet-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f8fafc;
+  padding: 6px 8px;
+  text-align: center;
+  min-width: 220px;
+  width: 240px;
+}
+
+.schedule-sheet-idx-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px;
+  background: #f1f5f9 !important;
+  color: #64748b;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.schedule-sheet-table thead th.schedule-sheet-idx-col {
+  z-index: 4;
+}
+
+.schedule-date-month {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.schedule-date-num {
+  font-size: 13px;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.schedule-date-day {
+  font-size: 10px;
+  color: #475569;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* LineupSlotCell (Option B: clean status stripe + inline micro-badges) */
+.lineup-slot-cell {
+  display: flex;
+  align-items: center;
+  height: 31px;
+  padding: 0 5px;
+  gap: 4px;
+  position: relative;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.lineup-slot-cell.is-drag-over {
+  outline: 2px dashed #2563eb;
+  outline-offset: -2px;
+  background: #eff6ff;
+}
+
+.lineup-slot-cell.is-dragging {
+  opacity: 0.5;
+}
+
+.slot-stripe-confirmed {
+  border-left: 4px solid #16a34a;
+  background: #ffffff;
+}
+
+.slot-stripe-unconfirmed {
+  border-left: 4px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.slot-stripe-dropped {
+  border-left: 4px solid #dc2626;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.slot-grip {
+  color: #94a3b8;
+  font-size: 10px;
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.slot-status-btn {
+  border: none;
+  background: transparent;
+  padding: 2px;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+
+.slot-status-confirmed { color: #16a34a; }
+.slot-status-unconfirmed { color: #d97706; }
+.slot-status-dropped { color: #dc2626; }
+
+.slot-name-btn {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+
+.slot-name-dropped {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.slot-meta-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.slot-stat-micro {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f1f5f9;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+}
+
+.slot-stat-warn {
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.slot-time-pill {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  cursor: pointer;
+}
+
+.slot-time-dropped {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.slot-time-input {
+  width: 44px;
+  height: 22px;
+  font-size: 11px;
+  padding: 0 4px;
+  border: 1px solid #2563eb;
+  border-radius: 3px;
+}
+
+.slot-action-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  padding: 1px 2px;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  opacity: 0.35;
+}
+
+.lineup-slot-cell:hover .slot-action-btn,
+.lineup-slot-cell:focus-within .slot-action-btn,
+.slot-action-btn.is-contacted {
+  opacity: 1;
+}
+
+.slot-action-btn.is-contacted {
+  color: #0284c7;
+}
+
+.slot-remove-btn:hover {
+  color: #dc2626;
+}
+
+.slot-empty-trigger {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 0 6px;
+  color: #94a3b8;
+  font-style: italic;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.slot-empty-trigger:hover {
+  background: #f8fafc;
+  color: #2563eb;
+}
+
+/* Typeahead dropdown */
+.performer-typeahead-input {
+  height: 24px;
+  font-size: 12px;
+  padding: 1px 6px;
+}
+
+.performer-typeahead-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 260px;
+  max-width: 340px;
+  z-index: 20;
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  padding: 4px;
+  margin-top: 2px;
+}
+
+.performer-typeahead-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: #0f172a;
+}
+
+.performer-typeahead-option.is-highlighted {
+  background: #dbeafe;
+}
+
+.performer-typeahead-option.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.performer-typeahead-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.performer-typeahead-meta {
+  font-size: 10.5px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.performer-typeahead-add {
+  color: #2563eb;
+  font-weight: 500;
+}
+
+/* Summary & Backups rows */
+.schedule-summary-row td {
+  background: #f1f5f9;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #334155;
+  padding: 5px 8px;
+  height: 28px;
+}
+
+.schedule-backups-hdr td {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  height: 26px;
+}
+
+.backup-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px;
+  border-bottom: 1px dashed #e2e8f0;
+  font-size: 12px;
+}
+
+.backup-item-row:last-child {
+  border-bottom: none;
+}
+
