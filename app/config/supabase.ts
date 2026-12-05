@@ -53,16 +53,20 @@ function readBaseUrl(): string {
   return (globalThis as any)?.import?.meta?.env?.BASE_URL || '/';
 }
 
+export function buildAppPath(path: string, baseUrl: string = readBaseUrl()): string {
+  const cleanBase = baseUrl.replace(/^\/+|\/+$/g, '');
+  const cleanPath = path.replace(/^\/+/, '');
+  const prefix = cleanBase ? `/${cleanBase}` : '';
+  return cleanPath ? `${prefix}/${cleanPath}` : `${prefix}/`;
+}
+
 export function buildAppUrl(
   path: string,
   origin: string = typeof window !== 'undefined' ? window.location.origin : '',
   baseUrl: string = readBaseUrl()
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
-  const cleanBase = baseUrl.replace(/^\/+|\/+$/g, '');
-  const cleanPath = path.replace(/^\/+/, '');
-  const prefix = cleanBase ? `/${cleanBase}` : '';
-  return cleanPath ? `${cleanOrigin}${prefix}/${cleanPath}` : `${cleanOrigin}${prefix}/`;
+  return `${cleanOrigin}${buildAppPath(path, baseUrl)}`;
 }
 
 // Auth helper functions

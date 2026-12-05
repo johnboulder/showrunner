@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Container, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
 import { ProtectedRoute } from '../../../components/protected-route';
@@ -13,7 +13,7 @@ import {
 import { performerService, type PerformerProfile } from '~/services/performer-service';
 import { contactLogService, type PerformerContactSummary } from '~/services/contact-log-service';
 import { DEFAULT_PERFORMANCE_TIME } from './utils/performance-time';
-import { computePerformerStatsMap } from './utils/performer-stats';
+import { computePerformerStatsMap, isDroppedStatus } from './utils/performer-stats';
 import { ScheduleSheet } from './components/schedule-sheet';
 import { PerformerStatsDrawer } from './components/performer-stats-drawer';
 import type { PerformerTypeaheadSelection } from './components/performer-typeahead';
@@ -37,10 +37,29 @@ function toPerformerProfileSummary(profile: PerformerProfile) {
   };
 }
 
+function isTempId(id: string): boolean {
+  return id.startsWith('temp-');
+}
+
+function getNextAppendPosition(entries: ShowInstancePerformer[], onlyLineup: boolean): number {
+  const target = onlyLineup ? entries.filter((p) => p.performance_role !== 'backup') : entries;
+  if (target.length === 0) return 0;
+  return target.reduce((max, p) => Math.max(max, p.position), -1) + 1;
+}
+
+function compactLineupPositions(entries: ShowInstancePerformer[]): ShowInstancePerformer[] {
+  const backups = entries.filter((p) => p.performance_role === 'backup');
+  const lineup = entries
+    .filter((p) => p.performance_role !== 'backup')
+    .sort((a, b) => a.position - b.position)
+    .map((p, idx) => ({ ...p, position: idx }));
+  return [...lineup, ...backups];
+}
+
 function ManageShow() {
   const { showId } = useParams<{ showId: string }>();
   const navigate = useNavigate();
-  const { activeOrg } = useOrg();
+  const { activeOrg, isLoading: orgLoading } = useOrg();
 
   const [show, setShow] = useState<Show | null>(null);
   const [allShows, setAllShows] = useState<Show[]>([]);
@@ -53,6 +72,7 @@ function ManageShow() {
   const [isLoading, setIsLoading] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const inFlightCountRef = useRef(0);
 
   // Modals & Drawers
   const [showStatsDrawer, setShowStatsDrawer] = useState(false);
@@ -70,10 +90,12 @@ function ManageShow() {
   const statsMap = useMemo(() => computePerformerStatsMap(bookingHistory), [bookingHistory]);
 
   const loadAllData = useCallback(async () => {
-    if (!showId) return;
+    if (!showId || orgLoading) return;
 
     try {
       setIsLoading(true);
+      setError(null);
+
       const [showsRes, instancesRes, historyRes, performersRes] = await Promise.all([
         showsService.getShows(activeOrg?.id),
         showsService.getShowInstancesWithPerformers(showId),
@@ -82,21 +104,24 @@ function ManageShow() {
       ]);
 
       if (showsRes.error) {
-        setError(showsRes.error.message);
-      } else {
-        const showsList = showsRes.data ?? [];
-        setAllShows(showsList);
-        const currentShow = showsList.find((s) => s.id === showId) ?? null;
-        if (!currentShow) {
-          setShow(null);
-          setError(null);
-          return;
-        }
-        setShow(currentShow);
+        setShow(null);
+        setError(showsRes.error.message || 'Failed to load shows');
+        return;
       }
 
+      const showsList = showsRes.data ?? [];
+      setAllShows(showsList);
+      const currentShow = showsList.find((s) => s.id === showId) ?? null;
+      if (!currentShow) {
+        setShow(null);
+        return;
+      }
+      setShow(currentShow);
+
+      const errors: string[] = [];
+
       if (instancesRes.error) {
-        setError(instancesRes.error.message);
+        errors.push(instancesRes.error.message || 'Failed to load show dates');
       } else {
         const loadedInstances = instancesRes.data ?? [];
         setInstances(loadedInstances);
@@ -116,19 +141,27 @@ function ManageShow() {
         setContactSummaries(Object.fromEntries(contactEntries));
       }
 
-      if (!historyRes.error && historyRes.data) {
+      if (historyRes.error) {
+        errors.push(historyRes.error.message || 'Failed to load booking history');
+      } else if (historyRes.data) {
         setBookingHistory(historyRes.data);
       }
 
-      if (!performersRes.error && performersRes.data) {
+      if (performersRes.error) {
+        errors.push(performersRes.error.message || 'Failed to load performers');
+      } else if (performersRes.data) {
         setPerformersCatalog(performersRes.data);
+      }
+
+      if (errors.length > 0) {
+        setError(errors.join(' · '));
       }
     } catch {
       setError('Failed to load show data');
     } finally {
       setIsLoading(false);
     }
-  }, [showId, activeOrg?.id]);
+  }, [showId, activeOrg?.id, orgLoading]);
 
   useEffect(() => {
     loadAllData();
@@ -136,10 +169,10 @@ function ManageShow() {
 
   const applyOptimisticMutation = async (
     mutateLocal: () => void,
+    rollbackLocal: () => void,
     persistAsync: () => Promise<{ error?: any } | void>
   ) => {
-    const prevPerformers = instancePerformers;
-    const prevHistory = bookingHistory;
+    inFlightCountRef.current += 1;
     setSaveState('saving');
     setError(null);
     mutateLocal();
@@ -149,10 +182,13 @@ function ManageShow() {
       if (result && result.error) {
         throw new Error(result.error.message || 'Failed to save change');
       }
-      setSaveState('saved');
+      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+      if (inFlightCountRef.current === 0) {
+        setSaveState('saved');
+      }
     } catch (err) {
-      setInstancePerformers(prevPerformers);
-      setBookingHistory(prevHistory);
+      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+      rollbackLocal();
       setSaveState('error');
       setError(err instanceof Error ? err.message : 'Failed to save change');
     }
@@ -165,7 +201,8 @@ function ManageShow() {
       return selection.performer;
     }
     const { data, error: createError } = await performerService.findOrCreatePerformerByName(
-      selection.stageName
+      selection.stageName,
+      null
     );
     if (createError || !data) {
       setSaveState('error');
@@ -173,7 +210,9 @@ function ManageShow() {
       return null;
     }
     setPerformersCatalog((prev) =>
-      prev.some((p) => p.id === data.id) ? prev : [...prev, data].sort((a, b) => (a.stageName ?? '').localeCompare(b.stageName ?? ''))
+      prev.some((p) => p.id === data.id)
+        ? prev
+        : [...prev, data].sort((a, b) => (a.stageName ?? '').localeCompare(b.stageName ?? ''))
     );
     return data;
   };
@@ -184,6 +223,8 @@ function ManageShow() {
     targetPosition: number,
     selection: PerformerTypeaheadSelection
   ) => {
+    if (existingSlot && isTempId(existingSlot.id)) return;
+
     const performer = await resolvePerformerFromSelection(selection);
     if (!performer) return;
 
@@ -191,10 +232,26 @@ function ManageShow() {
     const currentEntries = instancePerformers[instanceId] ?? [];
     const existingForPerformer = currentEntries.find((p) => p.performer_id === performer.id);
 
-    // Collision-safe reuse: if this performer already has a dropped or backup row on this show_instance,
-    // update that row instead of inserting a duplicate that would violate UNIQUE(show_instance_id, performer_id).
+    // Collision-safe reuse: only reuse if the performer is currently a backup or dropped on this date.
+    // Never silently overwrite an already-active lineup slot.
     if (existingForPerformer && existingForPerformer.id !== existingSlot?.id) {
+      const isReusable =
+        existingForPerformer.performance_role === 'backup' ||
+        isDroppedStatus(existingForPerformer.booking_status);
+      if (!isReusable) {
+        setError(`${performer.stageName ?? 'Performer'} is already on this date's lineup.`);
+        return;
+      }
+      if (isTempId(existingForPerformer.id)) return;
+
       const preservedTime = existingForPerformer.performance_time || DEFAULT_PERFORMANCE_TIME;
+      const prevRow = existingForPerformer;
+      const prevHistoryRow = bookingHistory.find((h) => h.id === existingForPerformer.id);
+      const prevReplacedHistory = existingSlot
+        ? bookingHistory.find((h) => h.id === existingSlot.id)
+        : undefined;
+      let deletedExistingSlot = false;
+
       await applyOptimisticMutation(
         () => {
           setInstancePerformers((prev) => {
@@ -237,10 +294,35 @@ function ManageShow() {
             ];
           });
         },
+        () => {
+          if (deletedExistingSlot) {
+            void loadAllData();
+            return;
+          }
+          setInstancePerformers((prev) => {
+            const list = (prev[instanceId] ?? []).map((p) =>
+              p.id === prevRow.id ? prevRow : p
+            );
+            if (existingSlot && !list.some((p) => p.id === existingSlot.id)) {
+              list.push(existingSlot);
+            }
+            return { ...prev, [instanceId]: list.sort((a, b) => a.position - b.position) };
+          });
+          setBookingHistory((prev) => {
+            let next = prevHistoryRow
+              ? prev.map((h) => (h.id === prevRow.id ? prevHistoryRow : h))
+              : prev.filter((h) => h.id !== prevRow.id);
+            if (prevReplacedHistory && !next.some((h) => h.id === prevReplacedHistory.id)) {
+              next = [...next, prevReplacedHistory];
+            }
+            return next;
+          });
+        },
         async () => {
           if (existingSlot) {
             const rm = await showsService.removePerformerFromShowInstance(existingSlot.id);
             if (rm.error) return rm;
+            deletedExistingSlot = true;
           }
           return showsService.updateShowInstancePerformer(existingForPerformer.id, {
             booking_status: 'pending',
@@ -256,6 +338,10 @@ function ManageShow() {
     // Replacing an existing slot with a different performer not yet on this date
     if (existingSlot) {
       if (existingSlot.performer_id === performer.id) return;
+      const shouldResetStatus = isDroppedStatus(existingSlot.booking_status);
+      const nextStatus = shouldResetStatus ? ('pending' as const) : existingSlot.booking_status;
+      const prevSlot = existingSlot;
+
       await applyOptimisticMutation(
         () => {
           setInstancePerformers((prev) => ({
@@ -265,31 +351,55 @@ function ManageShow() {
                 ? {
                     ...p,
                     performer_id: performer.id,
+                    booking_status: nextStatus,
                     performer_profile: toPerformerProfileSummary(performer),
                   }
                 : p
             ),
           }));
           setBookingHistory((prev) =>
-            prev.map((h) => (h.id === existingSlot.id ? { ...h, performer_id: performer.id } : h))
+            prev.map((h) =>
+              h.id === existingSlot.id
+                ? { ...h, performer_id: performer.id, booking_status: nextStatus }
+                : h
+            )
+          );
+        },
+        () => {
+          setInstancePerformers((prev) => ({
+            ...prev,
+            [instanceId]: (prev[instanceId] ?? []).map((p) =>
+              p.id === prevSlot.id ? prevSlot : p
+            ),
+          }));
+          setBookingHistory((prev) =>
+            prev.map((h) =>
+              h.id === prevSlot.id
+                ? { ...h, performer_id: prevSlot.performer_id, booking_status: prevSlot.booking_status }
+                : h
+            )
           );
         },
         async () =>
-          showsService.updateShowInstancePerformer(existingSlot.id, {
-            performer_id: performer.id,
-          })
+          showsService.updateShowInstancePerformer(
+            existingSlot.id,
+            shouldResetStatus
+              ? { performer_id: performer.id, booking_status: 'pending' }
+              : { performer_id: performer.id }
+          )
       );
       return;
     }
 
     // Adding a brand-new lineup entry to this show date
+    const appendPosition = getNextAppendPosition(currentEntries, true);
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const nowIso = new Date().toISOString();
     const optimisticEntry: ShowInstancePerformer = {
       id: tempId,
       show_instance_id: instanceId,
       performer_id: performer.id,
-      position: targetPosition,
+      position: appendPosition,
       performance_role: null,
       booking_status: 'pending',
       payment_currency: 'USD',
@@ -320,11 +430,18 @@ function ManageShow() {
           },
         ]);
       },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [instanceId]: (prev[instanceId] ?? []).filter((p) => p.id !== tempId),
+        }));
+        setBookingHistory((prev) => prev.filter((h) => h.id !== tempId));
+      },
       async () => {
         const res = await showsService.addPerformerToShowInstance({
           show_instance_id: instanceId,
           performer_id: performer.id,
-          position: targetPosition,
+          position: appendPosition,
           performance_role: null,
           booking_status: 'pending',
           payment_currency: 'USD',
@@ -354,6 +471,11 @@ function ManageShow() {
     slotId: string,
     nextStatus: 'pending' | 'confirmed' | 'dropped'
   ) => {
+    if (isTempId(slotId)) return;
+    const prevEntry = (instancePerformers[instanceId] ?? []).find((p) => p.id === slotId);
+    if (!prevEntry) return;
+    const prevStatus = prevEntry.booking_status;
+
     await applyOptimisticMutation(
       () => {
         setInstancePerformers((prev) => ({
@@ -366,6 +488,17 @@ function ManageShow() {
           prev.map((h) => (h.id === slotId ? { ...h, booking_status: nextStatus } : h))
         );
       },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [instanceId]: (prev[instanceId] ?? []).map((p) =>
+            p.id === slotId ? { ...p, booking_status: prevStatus } : p
+          ),
+        }));
+        setBookingHistory((prev) =>
+          prev.map((h) => (h.id === slotId ? { ...h, booking_status: prevStatus } : h))
+        );
+      },
       async () => showsService.updatePerformerBookingStatus(slotId, nextStatus)
     );
   };
@@ -375,6 +508,11 @@ function ManageShow() {
     slotId: string,
     normalizedTime: string
   ) => {
+    if (isTempId(slotId)) return;
+    const prevEntry = (instancePerformers[instanceId] ?? []).find((p) => p.id === slotId);
+    if (!prevEntry) return;
+    const prevTime = prevEntry.performance_time;
+
     await applyOptimisticMutation(
       () => {
         setInstancePerformers((prev) => ({
@@ -384,25 +522,49 @@ function ManageShow() {
           ),
         }));
       },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [instanceId]: (prev[instanceId] ?? []).map((p) =>
+            p.id === slotId ? { ...p, performance_time: prevTime } : p
+          ),
+        }));
+      },
       async () =>
         showsService.updateShowInstancePerformer(slotId, { performance_time: normalizedTime })
     );
   };
 
   const handleRemoveSlot = async (instanceId: string, slotId: string) => {
+    if (isTempId(slotId)) return;
+    const prevList = instancePerformers[instanceId] ?? [];
+    const prevHistoryRow = bookingHistory.find((h) => h.id === slotId);
+
     await applyOptimisticMutation(
       () => {
         setInstancePerformers((prev) => ({
           ...prev,
-          [instanceId]: (prev[instanceId] ?? []).filter((p) => p.id !== slotId),
+          [instanceId]: compactLineupPositions(
+            (prev[instanceId] ?? []).filter((p) => p.id !== slotId)
+          ),
         }));
         setBookingHistory((prev) => prev.filter((h) => h.id !== slotId));
+      },
+      () => {
+        setInstancePerformers((prev) => ({ ...prev, [instanceId]: prevList }));
+        if (prevHistoryRow) {
+          setBookingHistory((prev) =>
+            prev.some((h) => h.id === slotId) ? prev : [...prev, prevHistoryRow]
+          );
+        }
       },
       async () => showsService.removePerformerFromShowInstance(slotId)
     );
   };
 
   const handleReorderSlots = async (instanceId: string, orderedIds: string[]) => {
+    if (orderedIds.some(isTempId)) return;
+    const prevList = instancePerformers[instanceId] ?? [];
     const positionMap = new Map(orderedIds.map((id, idx) => [id, idx]));
     const updates = orderedIds.map((id, position) => ({ id, position }));
 
@@ -415,6 +577,9 @@ function ManageShow() {
             .sort((a, b) => a.position - b.position),
         }));
       },
+      () => {
+        setInstancePerformers((prev) => ({ ...prev, [instanceId]: prevList }));
+      },
       async () => showsService.reorderShowInstancePerformers(updates)
     );
   };
@@ -425,9 +590,13 @@ function ManageShow() {
 
     const currentEntries = instancePerformers[instanceId] ?? [];
     const existingForPerformer = currentEntries.find((p) => p.performer_id === performer.id);
-    const nextBackupPosition = currentEntries.length;
+    const nextBackupPosition = getNextAppendPosition(currentEntries, false);
 
     if (existingForPerformer) {
+      if (isTempId(existingForPerformer.id)) return;
+      const prevRow = existingForPerformer;
+      const prevHistoryRow = bookingHistory.find((h) => h.id === existingForPerformer.id);
+
       await applyOptimisticMutation(
         () => {
           setInstancePerformers((prev) => ({
@@ -444,6 +613,19 @@ function ManageShow() {
             )
           );
         },
+        () => {
+          setInstancePerformers((prev) => ({
+            ...prev,
+            [instanceId]: (prev[instanceId] ?? []).map((p) =>
+              p.id === prevRow.id ? prevRow : p
+            ),
+          }));
+          if (prevHistoryRow) {
+            setBookingHistory((prev) =>
+              prev.map((h) => (h.id === prevRow.id ? prevHistoryRow : h))
+            );
+          }
+        },
         async () =>
           showsService.updateShowInstancePerformer(existingForPerformer.id, {
             performance_role: 'backup',
@@ -454,7 +636,7 @@ function ManageShow() {
       return;
     }
 
-    const tempId = `temp-backup-${Date.now()}`;
+    const tempId = `temp-backup-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const nowIso = new Date().toISOString();
     const optimisticBackup: ShowInstancePerformer = {
       id: tempId,
@@ -477,6 +659,12 @@ function ManageShow() {
         setInstancePerformers((prev) => ({
           ...prev,
           [instanceId]: [...(prev[instanceId] ?? []), optimisticBackup],
+        }));
+      },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [instanceId]: (prev[instanceId] ?? []).filter((p) => p.id !== tempId),
         }));
       },
       async () => {
@@ -505,11 +693,13 @@ function ManageShow() {
   };
 
   const handlePromoteBackup = async (instanceId: string, backupSlotId: string) => {
+    if (isTempId(backupSlotId)) return;
     const currentEntries = instancePerformers[instanceId] ?? [];
     const backup = currentEntries.find((p) => p.id === backupSlotId);
     if (!backup) return;
-    const lineupCount = currentEntries.filter((p) => p.performance_role !== 'backup').length;
+    const nextPosition = getNextAppendPosition(currentEntries, true);
     const instance = instances.find((i) => i.id === instanceId);
+    const prevHistoryRow = bookingHistory.find((h) => h.id === backupSlotId);
 
     await applyOptimisticMutation(
       () => {
@@ -517,7 +707,7 @@ function ManageShow() {
           ...prev,
           [instanceId]: (prev[instanceId] ?? []).map((p) =>
             p.id === backupSlotId
-              ? { ...p, performance_role: null, booking_status: 'pending' as const, position: lineupCount }
+              ? { ...p, performance_role: null, booking_status: 'pending' as const, position: nextPosition }
               : p
           ),
         }));
@@ -544,11 +734,24 @@ function ManageShow() {
           ];
         });
       },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [instanceId]: (prev[instanceId] ?? []).map((p) =>
+            p.id === backupSlotId ? backup : p
+          ),
+        }));
+        setBookingHistory((prev) =>
+          prevHistoryRow
+            ? prev.map((h) => (h.id === backupSlotId ? prevHistoryRow : h))
+            : prev.filter((h) => h.id !== backupSlotId)
+        );
+      },
       async () =>
         showsService.updateShowInstancePerformer(backupSlotId, {
           performance_role: null,
           booking_status: 'pending',
-          position: lineupCount,
+          position: nextPosition,
         })
     );
   };
@@ -665,7 +868,7 @@ function ManageShow() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading || orgLoading) {
     return (
       <ProtectedRoute>
         <Container fluid className="mt-4 text-center">
@@ -680,12 +883,21 @@ function ManageShow() {
     return (
       <ProtectedRoute>
         <Container className="mt-4">
-          <Alert variant="warning">
-            Show not found.{' '}
-            <Button variant="link" onClick={() => navigate('/shows')}>
-              Back to Shows
-            </Button>
-          </Alert>
+          {error ? (
+            <Alert variant="danger" data-testid="error-alert">
+              {error}{' '}
+              <Button variant="link" onClick={() => navigate('/shows')}>
+                Back to Shows
+              </Button>
+            </Alert>
+          ) : (
+            <Alert variant="warning">
+              Show not found.{' '}
+              <Button variant="link" onClick={() => navigate('/shows')}>
+                Back to Shows
+              </Button>
+            </Alert>
+          )}
         </Container>
       </ProtectedRoute>
     );

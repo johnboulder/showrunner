@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Container, Spinner } from 'react-bootstrap';
+import { buildAppUrl } from '../../config/supabase';
 
 export default function AuthVerify() {
   const navigate = useNavigate();
@@ -21,7 +22,7 @@ export default function AuthVerify() {
         localStorage.setItem('recovery_session', 'true');
         
         // Redirect to callback with recovery parameter to continue the flow
-        const callbackUrl = new URL('/auth/callback', window.location.origin);
+        const callbackUrl = new URL(buildAppUrl('/auth/callback'));
 
         // Pass through all the current URL parameters to the callback
         searchParams.forEach((value, key) => {
@@ -33,7 +34,7 @@ export default function AuthVerify() {
       } else if (type === 'signup') {
         console.log('Email confirmation verification detected');
         // For signup verification, continue to callback normally
-        const callbackUrl = new URL('/auth/callback', window.location.origin);
+        const callbackUrl = new URL(buildAppUrl('/auth/callback'));
         searchParams.forEach((value, key) => {
           callbackUrl.searchParams.set(key, value);
         });

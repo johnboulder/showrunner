@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner } from 'react-bootstrap';
 import { useAuth } from '../contexts/supabase-auth-context';
 import { useSearchParams } from 'react-router';
-import { supabase } from '../config/supabase';
+import { supabase, buildAppPath } from '../config/supabase';
 
 export const PasswordResetPage: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
@@ -92,12 +92,12 @@ export const PasswordResetPage: React.FC = () => {
           // Navigate to shows after completing recovery (skip during tests to avoid timeouts)
           if (process.env.NODE_ENV !== 'test') {
             setTimeout(() => {
-              window.location.href = '/shows';
+              window.location.href = buildAppPath('/shows');
             }, 2000); // Give time to show success message
           }
         }
       }
-    } catch (err) {
+    } catch {
       setError('An unexpected error occurred');
     } finally {
       setIsLoading(false);
@@ -139,7 +139,7 @@ export const PasswordResetPage: React.FC = () => {
                   {error || 'This password reset link is invalid or has expired. Please request a new password reset from the login page.'}
                 </Alert>
                 <div className="text-center">
-                  <Button variant="primary" href="/login">
+                  <Button variant="primary" href={buildAppPath('/login')}>
                     Back to Login
                   </Button>
                 </div>
@@ -218,7 +218,7 @@ export const PasswordResetPage: React.FC = () => {
 
               {success && (
                 <div className="text-center">
-                  <Button variant="primary" href="/shows">
+                  <Button variant="primary" href={buildAppPath('/shows')}>
                     Continue to Shows
                   </Button>
                 </div>

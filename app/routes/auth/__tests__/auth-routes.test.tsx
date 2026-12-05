@@ -13,9 +13,13 @@ const mockSupabase = {
 };
 
 // Mock supabase
-jest.mock('../../../config/supabase', () => ({
-  get supabase() { return mockSupabase; },
-}));
+jest.mock('../../../config/supabase', () => {
+  const actual = jest.requireActual('../../../config/supabase');
+  return {
+    get supabase() { return mockSupabase; },
+    buildAppUrl: actual.buildAppUrl,
+  };
+});
 
 // Mock useNavigate
 const mockNavigate = jest.fn();
@@ -403,6 +407,26 @@ describe('Auth Routes', () => {
           expect(callUrl).toContain('param1=value1');
           expect(callUrl).toContain('param2=value2');
         });
+      });
+
+      it('preserves GitHub Pages BASE_URL subpath when redirecting to /auth/callback', async () => {
+        const prevBase = (globalThis as any).__IMPORT_META_ENV__?.BASE_URL;
+        (globalThis as any).__IMPORT_META_ENV__.BASE_URL = '/showrunner/';
+        try {
+          render(
+            <TestWrapper initialEntries={['/auth/verify?type=signup&token=subpath_tok']}>
+              <AuthVerifyComponent />
+            </TestWrapper>
+          );
+
+          await waitFor(() => {
+            expect(mockLocationHref).toHaveBeenCalledWith(
+              expect.stringContaining('/showrunner/auth/callback?type=signup&token=subpath_tok')
+            );
+          });
+        } finally {
+          (globalThis as any).__IMPORT_META_ENV__.BASE_URL = prevBase;
+        }
       });
     });
   });

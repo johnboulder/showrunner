@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useParams, useNavigate } from 'react-router';
 import ManageShow from '../manage-shows';
@@ -362,5 +362,174 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
     await user.type(screen.getByPlaceholderText('Type performer name...'), 'Failing Comic{Enter}');
     expect(await screen.findByTestId('error-alert')).toHaveTextContent('Profile create failed');
+  });
+
+  it('surfaces showsRes error instead of Show not found and preserves sibling saved edits on concurrent rollback', async () => {
+    const user = userEvent.setup();
+    mockShows.getShows.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Database unavailable' },
+    });
+
+    const { unmount } = render(<ManageShow />);
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Database unavailable');
+    expect(screen.queryByText(/Show not found/i)).not.toBeInTheDocument();
+    unmount();
+
+    // Concurrent mutation isolation: slot 1 fails while slot 2 succeeds -> slot 2 stays confirmed!
+    mockShows.getShowInstancesWithPerformers.mockResolvedValueOnce({
+      data: [
+        {
+          ...baseInstance,
+          performers: [
+            baseInstance.performers![0],
+            {
+              ...baseInstance.performers![0],
+              id: 'sip-2',
+              performer_id: 'p-2',
+              position: 1,
+              performer_profile: { id: 'p-2', user_id: '', stage_name: 'Tony Castro', specialties: [] },
+            },
+          ],
+        },
+      ],
+      error: null,
+    });
+
+    let rejectSlot1!: (v: any) => void;
+    mockShows.updatePerformerBookingStatus
+      .mockImplementationOnce(() => new Promise((resolve) => { rejectSlot1 = resolve; }))
+      .mockResolvedValueOnce({ data: {} as any, error: null });
+
+    render(<ManageShow />);
+    const statusButtons = await screen.findAllByRole('button', { name: /Booking status: Unconfirmed/i });
+    await user.click(statusButtons[0]); // sip-1 in flight
+    await user.click(statusButtons[1]); // sip-2 succeeds immediately
+
+    rejectSlot1({ data: null, error: { message: 'Slot 1 failed' } });
+
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Slot 1 failed');
+    // Slot 1 rolled back to Unconfirmed, Slot 2 remained Confirmed
+    expect(screen.getAllByRole('button', { name: /Booking status: Unconfirmed/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Booking status: Confirmed/i })).toHaveLength(1);
+  });
+
+  it('ignores follow-up status clicks on unsaved temp-* slots while INSERT is in flight', async () => {
+    const user = userEvent.setup();
+    let resolveAdd!: (v: any) => void;
+    mockShows.addPerformerToShowInstance.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveAdd = resolve; })
+    );
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValueOnce({
+      data: {
+        id: 'p-new',
+        userId: null,
+        stageName: 'Pending Insert Comic',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    await user.type(screen.getByPlaceholderText('Type performer name...'), 'Pending Insert Comic{Enter}');
+
+    await screen.findByText('Pending Insert Comic');
+    const unconfirmedButtons = screen.getAllByRole('button', { name: /Booking status: Unconfirmed/i });
+    await user.click(unconfirmedButtons[1]);
+
+    expect(mockShows.updatePerformerBookingStatus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveAdd({
+        data: {
+          ...baseInstance.performers![0],
+          id: 'sip-real-uuid',
+          performer_id: 'p-new',
+          position: 1,
+        },
+        error: null,
+      });
+    });
+  });
+
+  it('surfaces history and performers load errors and rolls back failed reorder and slot replacement', async () => {
+    const user = userEvent.setup();
+    mockShows.getOrgBookingHistory.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'History load failed' },
+    });
+    mockPerformers.listAllPerformers.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Performers load failed' },
+    });
+    mockShows.getShowInstancesWithPerformers.mockResolvedValueOnce({
+      data: [
+        {
+          ...baseInstance,
+          performers: [
+            baseInstance.performers![0],
+            {
+              ...baseInstance.performers![0],
+              id: 'sip-2',
+              performer_id: 'p-2',
+              position: 1,
+              performer_profile: { id: 'p-2', user_id: '', stage_name: 'Tony Castro', specialties: [] },
+            },
+          ],
+        },
+      ],
+      error: null,
+    });
+    mockShows.reorderShowInstancePerformers.mockResolvedValueOnce({
+      error: { message: 'Reorder failed' },
+    });
+    mockShows.updateShowInstancePerformer.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Replace failed' },
+    });
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValueOnce({
+      data: {
+        id: 'p-3',
+        userId: null,
+        stageName: 'Replacement Comic',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    const alert = await screen.findByTestId('error-alert');
+    expect(alert).toHaveTextContent('History load failed');
+    expect(alert).toHaveTextContent('Performers load failed');
+
+    // Failed reorder rolls back
+    const cell0 = screen.getByTestId('lineup-slot-cell-0');
+    cell0.focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Reorder failed');
+
+    // Failed slot replacement rolls back
+    await user.click(screen.getByRole('button', { name: 'Claire Sundbye' }));
+    const input = screen.getByPlaceholderText('Type performer name...');
+    await user.clear(input);
+    await user.type(input, 'Replacement Comic{Enter}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Replace failed');
+    expect(screen.getByText('Claire Sundbye')).toBeInTheDocument();
   });
 });

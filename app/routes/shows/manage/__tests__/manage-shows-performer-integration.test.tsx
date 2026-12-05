@@ -142,7 +142,7 @@ describe('ManageShow Performer Integration (Collisions & New Performers)', () =>
     await user.type(screen.getByPlaceholderText('Type performer name...'), 'Sam Dicke{Enter}');
 
     await waitFor(() => {
-      expect(mockPerformers.findOrCreatePerformerByName).toHaveBeenCalledWith('Sam Dicke');
+      expect(mockPerformers.findOrCreatePerformerByName).toHaveBeenCalledWith('Sam Dicke', null);
       expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
         expect.objectContaining({
           show_instance_id: 'inst-1',
@@ -246,5 +246,198 @@ describe('ManageShow Performer Integration (Collisions & New Performers)', () =>
       });
     });
     expect(mockShows.addPerformerToShowInstance).not.toHaveBeenCalled();
+  });
+
+  it('resets booking_status to pending when replacing a dropped slot performer inline', async () => {
+    const user = userEvent.setup();
+    mockShows.getShowInstancesWithPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'inst-1',
+          show_id: 'show-1',
+          created_by: 'u1',
+          show_date: '2026-02-03T20:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performers: [
+            {
+              id: 'sip-dropped',
+              show_instance_id: 'inst-1',
+              performer_id: 'p-jarrell',
+              position: 0,
+              performance_role: null,
+              booking_status: 'dropped',
+              payment_currency: 'USD',
+              payment_status: 'unpaid',
+              performance_time: '15m',
+              invited_at: '2026-01-01T00:00:00Z',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              performer_profile: {
+                id: 'p-jarrell',
+                user_id: '',
+                stage_name: 'Jarrell Scott Barnes',
+                specialties: [],
+              },
+            },
+          ],
+        },
+      ],
+      error: null,
+    });
+    mockShows.getOrgBookingHistory.mockResolvedValue({ data: [], error: null });
+    mockPerformers.listAllPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'p-tony',
+          userId: null,
+          stageName: 'Tony Castro',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      error: null,
+    });
+    mockShows.updateShowInstancePerformer.mockResolvedValueOnce({ data: {} as any, error: null });
+
+    render(<ManageShow />);
+    await user.click(await screen.findByRole('button', { name: 'Jarrell Scott Barnes' }));
+    const input = screen.getByPlaceholderText('Type performer name...');
+    await user.clear(input);
+    await user.type(input, 'Tony{Enter}');
+
+    await waitFor(() => {
+      expect(mockShows.updateShowInstancePerformer).toHaveBeenCalledWith('sip-dropped', {
+        performer_id: 'p-tony',
+        booking_status: 'pending',
+      });
+    });
+  });
+
+  it('rolls back failed reuse of dropped performer and reloads when two-step replace+reuse partially fails', async () => {
+    const user = userEvent.setup();
+    const droppedInstance = {
+      id: 'inst-1',
+      show_id: 'show-1',
+      created_by: 'u1',
+      show_date: '2026-02-03T20:00:00Z',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      performers: [
+        {
+          id: 'sip-active',
+          show_instance_id: 'inst-1',
+          performer_id: 'p-claire',
+          position: 0,
+          performance_role: null,
+          booking_status: 'confirmed' as const,
+          payment_currency: 'USD',
+          payment_status: 'unpaid' as const,
+          performance_time: '10m',
+          invited_at: '2026-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-claire', user_id: '', stage_name: 'Claire Sundbye', specialties: [] },
+        },
+        {
+          id: 'sip-dropped',
+          show_instance_id: 'inst-1',
+          performer_id: 'p-jarrell',
+          position: 1,
+          performance_role: null,
+          booking_status: 'dropped' as const,
+          payment_currency: 'USD',
+          payment_status: 'unpaid' as const,
+          performance_time: '15m',
+          invited_at: '2026-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-jarrell', user_id: '', stage_name: 'Jarrell Scott Barnes', specialties: [] },
+        },
+      ],
+    };
+    mockShows.getShowInstancesWithPerformers.mockResolvedValue({
+      data: [droppedInstance],
+      error: null,
+    });
+    mockShows.getOrgBookingHistory.mockResolvedValue({
+      data: [
+        {
+          id: 'sip-dropped',
+          show_instance_id: 'inst-1',
+          performer_id: 'p-jarrell',
+          booking_status: 'dropped',
+          performance_role: null,
+          show_id: 'show-1',
+          show_date: '2026-02-03T20:00:00Z',
+        },
+      ],
+      error: null,
+    });
+    mockPerformers.listAllPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'p-claire',
+          userId: null,
+          stageName: 'Claire Sundbye',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'p-jarrell',
+          userId: null,
+          stageName: 'Jarrell Scott Barnes',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      error: null,
+    });
+
+    // Case 1: failed reuse in empty slot rolls back
+    mockShows.updateShowInstancePerformer.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Reuse update failed' },
+    });
+
+    render(<ManageShow />);
+    await user.click(await screen.findByRole('button', { name: /\+ Add performer/i }));
+    await user.type(screen.getByPlaceholderText('Type performer name...'), 'Jarrell{Enter}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Reuse update failed');
+
+    // Case 2: replacing active Claire with dropped Jarrell where delete succeeds and update fails -> triggers reload
+    mockShows.removePerformerFromShowInstance.mockResolvedValueOnce({ error: null });
+    mockShows.updateShowInstancePerformer.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Step 2 failed' },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Claire Sundbye' }));
+    const input = screen.getByPlaceholderText('Type performer name...');
+    await user.clear(input);
+    await user.type(input, 'Jarrell{Enter}');
+
+    await waitFor(() => {
+      expect(mockShows.removePerformerFromShowInstance).toHaveBeenCalledWith('sip-active');
+      expect(mockShows.getShowInstancesWithPerformers.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
   });
 });

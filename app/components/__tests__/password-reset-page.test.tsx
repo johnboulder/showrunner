@@ -11,13 +11,17 @@ jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: jest.fn(),
 }));
 
-jest.mock('../../config/supabase', () => ({
-  supabase: {
-    auth: {
-      setSession: jest.fn(),
+jest.mock('../../config/supabase', () => {
+  const actual = jest.requireActual('../../config/supabase');
+  return {
+    supabase: {
+      auth: {
+        setSession: jest.fn(),
+      },
     },
-  },
-}));
+    buildAppPath: actual.buildAppPath,
+  };
+});
 
 // Mock useSearchParams from react-router
 jest.mock('react-router', () => ({

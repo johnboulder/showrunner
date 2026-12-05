@@ -1006,4 +1006,27 @@ describe('performerService', () => {
       expect(error).toEqual({ message: 'RLS error' });
     });
   });
+
+  describe('findOrCreatePerformerByName with explicit null userId (external performer)', () => {
+    it('creates external performer with user_id = null without claiming the signed-in user auth ID', async () => {
+      mockSupabase.auth = {
+        getUser: (jest.fn() as any).mockResolvedValue({ data: { user: { id: 'producer-auth-id' } }, error: null }),
+      };
+      builder.select.mockReturnValue(builder);
+      builder.ilike.mockReturnValue(builder);
+      builder.limit.mockResolvedValue({ data: [], error: null });
+      builder.insert.mockReturnValue(builder);
+      builder.single.mockResolvedValue({
+        data: mkDbRow({ id: 'pf-ext', user_id: null, stage_name: 'External Comic' }),
+        error: null,
+      });
+
+      const { data, error } = await service.findOrCreatePerformerByName('External Comic', null);
+
+      expect(error).toBeNull();
+      expect(data?.userId).toBeNull();
+      expect(mockSupabase.auth.getUser).not.toHaveBeenCalled();
+      expect(builder.insert).toHaveBeenCalledWith(expect.objectContaining({ user_id: null }));
+    });
+  });
 });

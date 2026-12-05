@@ -387,4 +387,67 @@ describe('ManageShow User Interactions (Time Edit, Backup Promote, Roster Drawer
       });
     });
   });
+
+  it('rolls back time edit, remove, promote, and add when Supabase returns an error', async () => {
+    const user = userEvent.setup();
+    mockShows.updateShowInstancePerformer.mockResolvedValue({
+      data: null,
+      error: { message: 'Update failed' },
+    });
+    mockShows.removePerformerFromShowInstance.mockResolvedValue({
+      error: { message: 'Remove failed' },
+    });
+    mockShows.addPerformerToShowInstance.mockResolvedValue({
+      data: null,
+      error: { message: 'Add failed' },
+    });
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValue({
+      data: {
+        id: 'p-fail',
+        userId: null,
+        stageName: 'Fail Comic',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    // Time edit rollback
+    await user.click(screen.getByRole('button', { name: /Stage time 10m/i }));
+    const timeInput = screen.getByLabelText(/Edit stage time for Claire Sundbye/i);
+    await user.clear(timeInput);
+    await user.type(timeInput, '20{Enter}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Update failed');
+    expect(screen.getByRole('button', { name: /Stage time 10m/i })).toBeInTheDocument();
+
+    // Remove rollback
+    await user.click(screen.getByRole('button', { name: /Remove Claire Sundbye from lineup/i }));
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Remove failed');
+    expect(screen.getByText('Claire Sundbye')).toBeInTheDocument();
+
+    // Promote backup rollback
+    await user.click(screen.getByRole('button', { name: /Promote Luis Arrevalo to lineup/i }));
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Update failed');
+    expect(screen.getByRole('button', { name: /Promote Luis Arrevalo to lineup/i })).toBeInTheDocument();
+
+    // Add performer rollback
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    await user.type(screen.getByPlaceholderText('Type performer name...'), 'Fail Comic{Enter}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Add failed');
+    expect(screen.queryByText('Fail Comic')).not.toBeInTheDocument();
+
+    // Add backup rollback
+    await user.click(screen.getByRole('button', { name: /\+ Add backup/i }));
+    await user.type(screen.getByPlaceholderText('Add backup performer...'), 'Fail Comic{Enter}');
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Add failed');
+  });
 });

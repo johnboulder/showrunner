@@ -456,7 +456,7 @@ class PerformerService {
     }
   }
 
-  async findOrCreatePerformerByName(name: string, userId?: string): Promise<{ data: PerformerProfile | null; error: any }> {
+  async findOrCreatePerformerByName(name: string, userId?: string | null): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
       const { data: existing, error: searchError } = await this.findPerformerByName(name);
 
@@ -470,7 +470,7 @@ class PerformerService {
 
       let performerUserId: string | null = userId ?? null;
 
-      if (!performerUserId) {
+      if (userId === undefined) {
         const { data: authData } = await this.supabaseClient.auth.getUser();
         const authUser = authData?.user;
 
