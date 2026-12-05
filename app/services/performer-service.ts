@@ -510,6 +510,46 @@ class PerformerService {
     }
   }
 
+  async listAllPerformers(): Promise<{ data: PerformerProfile[] | null; error: any }> {
+    try {
+      const { data, error } = await this.supabaseClient
+        .from('performer_profiles')
+        .select('*')
+        .order('stage_name', { ascending: true });
+
+      if (error) {
+        return { data: null, error };
+      }
+
+      const performers: PerformerProfile[] = (data || []).map((item: any) => ({
+        id: item.id,
+        userId: item.user_id,
+        stageName: item.stage_name,
+        bio: item.bio,
+        specialties: item.specialties || [],
+        experienceLevel: item.experience_level,
+        hourlyRate: item.hourly_rate ? parseFloat(item.hourly_rate) : undefined,
+        currency: item.currency,
+        availabilityStatus: item.availability_status,
+        profileImageUrl: item.profile_image_url,
+        contactPhone: item.contact_phone,
+        contactEmail: item.contact_email,
+        location: {
+          city: item.location_city,
+          state: item.location_state,
+          country: item.location_country,
+        },
+        socialLinks: item.social_links || {},
+        createdAt: new Date(item.created_at),
+        updatedAt: new Date(item.updated_at),
+      }));
+
+      return { data: performers, error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
 }
 
 export { PerformerService };

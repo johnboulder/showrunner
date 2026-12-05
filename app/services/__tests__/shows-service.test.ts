@@ -858,6 +858,126 @@ describe('ShowsService', () => {
         expect(result.error).toBeNull();
       });
     });
+
+    describe('spreadsheet batch queries and dropped status', () => {
+      it('updatePerformerBookingStatus supports dropped status and sets cancelled_at', async () => {
+        const updatedRow = {
+          id: 'sip-1',
+          booking_status: 'dropped',
+          cancelled_at: '2026-01-01T00:00:00Z',
+        };
+        mockSingle.mockResolvedValueOnce({ data: updatedRow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ update: mockUpdate });
+
+        const result = await showsService.updatePerformerBookingStatus('sip-1', 'dropped');
+
+        expect(mockUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            booking_status: 'dropped',
+            cancelled_at: expect.any(String),
+          })
+        );
+        expect(result.data).toEqual(updatedRow);
+        expect(result.error).toBeNull();
+      });
+
+      it('getShowInstancesWithPerformers fetches joined performers sorted by position ascending', async () => {
+        const rawInstances = [
+          {
+            ...createMockShowInstance({ id: 'inst-1', show_id: 'show-1' }),
+            performers: [
+              { id: 'sip-2', position: 2, performer_id: 'p-2' },
+              { id: 'sip-0', position: 0, performer_id: 'p-0' },
+              { id: 'sip-1', position: 1, performer_id: 'p-1' },
+            ],
+          },
+        ];
+        mockOrder.mockResolvedValueOnce({ data: rawInstances, error: null });
+        mockEq.mockReturnValue({ order: mockOrder });
+        mockSelect.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.getShowInstancesWithPerformers('show-1');
+
+        expect(mockFrom).toHaveBeenCalledWith('show_instances');
+        expect(mockEq).toHaveBeenCalledWith('show_id', 'show-1');
+        expect(mockOrder).toHaveBeenCalledWith('show_date', { ascending: true });
+        expect(result.error).toBeNull();
+        expect(result.data?.[0].performers?.map(p => p.position)).toEqual([0, 1, 2]);
+      });
+
+      it('getShowInstancesWithPerformers propagates error when query fails', async () => {
+        const dbError = { message: 'Failed to load instances' };
+        mockOrder.mockResolvedValueOnce({ data: null, error: dbError });
+        mockEq.mockReturnValue({ order: mockOrder });
+        mockSelect.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.getShowInstancesWithPerformers('show-1');
+
+        expect(result.data).toBeNull();
+        expect(result.error).toEqual(dbError);
+      });
+
+      it('getOrgBookingHistory filters by org_id and flattens nested show_instance fields', async () => {
+        const rawHistory = [
+          {
+            id: 'sip-1',
+            show_instance_id: 'inst-1',
+            performer_id: 'p-1',
+            booking_status: 'confirmed',
+            performance_role: null,
+            show_instance: {
+              id: 'inst-1',
+              show_id: 'show-1',
+              show_date: '2026-01-06T20:00:00Z',
+              show: { org_id: 'org-1' },
+            },
+          },
+        ];
+        mockEq.mockResolvedValueOnce({ data: rawHistory, error: null });
+        mockSelect.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.getOrgBookingHistory('org-1');
+
+        expect(mockFrom).toHaveBeenCalledWith('show_instance_performers');
+        expect(mockEq).toHaveBeenCalledWith('show_instance.show.org_id', 'org-1');
+        expect(result.error).toBeNull();
+        expect(result.data).toEqual([
+          {
+            id: 'sip-1',
+            show_instance_id: 'inst-1',
+            performer_id: 'p-1',
+            booking_status: 'confirmed',
+            performance_role: null,
+            show_id: 'show-1',
+            show_date: '2026-01-06T20:00:00Z',
+          },
+        ]);
+      });
+
+      it('reorderShowInstancePerformers updates each row and surfaces first error if one fails', async () => {
+        mockSingle
+          .mockResolvedValueOnce({ data: { id: 'a', position: 0 }, error: null })
+          .mockResolvedValueOnce({ data: null, error: { message: 'Update failed' } });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+        mockFrom.mockReturnValue({ update: mockUpdate });
+
+        const result = await showsService.reorderShowInstancePerformers([
+          { id: 'a', position: 0 },
+          { id: 'b', position: 1 },
+        ]);
+
+        expect(mockUpdate).toHaveBeenCalledTimes(2);
+        expect(result.error).toEqual({ message: 'Update failed' });
+      });
+    });
   });
 });
 

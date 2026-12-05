@@ -21,13 +21,25 @@ export interface ShowInstance {
   performers?: ShowInstancePerformer[]; // Optional joined performers
 }
 
+export type BookingStatus = 'pending' | 'confirmed' | 'dropped' | 'declined' | 'cancelled' | 'completed';
+
+export interface BookingHistoryRow {
+  id: string;
+  show_instance_id: string;
+  performer_id: string;
+  booking_status: BookingStatus;
+  performance_role?: string | null;
+  show_id: string;
+  show_date: string;
+}
+
 export interface ShowInstancePerformer {
   id: string;
   show_instance_id: string;
   performer_id: string;
   position: number; // Explicit ordering for drag-and-drop
-  performance_role?: string; // e.g., 'headliner', 'opener', 'host', 'feature', 'guest'
-  booking_status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
+  performance_role?: string | null; // e.g., 'headliner', 'opener', 'host', 'feature', 'guest', 'backup'
+  booking_status: BookingStatus;
   payment_amount?: number;
   payment_currency: string;
   payment_status: 'unpaid' | 'pending' | 'paid' | 'refunded';
@@ -55,8 +67,8 @@ export interface CreateShowInstancePerformerData {
   show_instance_id: string;
   performer_id: string;
   position: number; // Position in lineup (0-indexed)
-  performance_role?: string;
-  booking_status?: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed';
+  performance_role?: string | null;
+  booking_status?: BookingStatus;
   payment_amount?: number;
   payment_currency?: string;
   payment_status?: 'unpaid' | 'pending' | 'paid' | 'refunded';
@@ -250,7 +262,7 @@ export const showsService = {
 
   async updatePerformerBookingStatus(
     id: string,
-    status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'completed'
+    status: BookingStatus
   ): Promise<{ data: ShowInstancePerformer | null; error: any }> {
     const updates: any = {
       booking_status: status,
@@ -260,7 +272,7 @@ export const showsService = {
     // Set timestamp fields based on status
     if (status === 'confirmed' && !updates.confirmed_at) {
       updates.confirmed_at = new Date().toISOString();
-    } else if (status === 'cancelled' && !updates.cancelled_at) {
+    } else if ((status === 'cancelled' || status === 'dropped') && !updates.cancelled_at) {
       updates.cancelled_at = new Date().toISOString();
     }
 
@@ -272,6 +284,94 @@ export const showsService = {
       .single();
 
     return { data, error };
+  },
+
+  async getShowInstancesWithPerformers(showId: string): Promise<{ data: ShowInstance[] | null; error: any }> {
+    const { data, error } = await supabase
+      .from('show_instances')
+      .select(`
+        *,
+        performers:show_instance_performers (
+          *,
+          performer_profile:performer_profiles!performer_id (
+            id,
+            user_id,
+            stage_name,
+            bio,
+            specialties,
+            hourly_rate,
+            profile_image_url
+          )
+        )
+      `)
+      .eq('show_id', showId)
+      .order('show_date', { ascending: true });
+
+    if (error || !data) {
+      return { data: null, error };
+    }
+
+    const sortedInstances: ShowInstance[] = data.map((instance: ShowInstance) => ({
+      ...instance,
+      performers: [...(instance.performers ?? [])].sort((a, b) => a.position - b.position),
+    }));
+
+    return { data: sortedInstances, error: null };
+  },
+
+  async getOrgBookingHistory(orgId?: string): Promise<{ data: BookingHistoryRow[] | null; error: any }> {
+    let query = supabase
+      .from('show_instance_performers')
+      .select(`
+        id,
+        show_instance_id,
+        performer_id,
+        booking_status,
+        performance_role,
+        show_instance:show_instances!inner (
+          id,
+          show_id,
+          show_date,
+          show:shows!inner (
+            org_id
+          )
+        )
+      `);
+
+    if (orgId) {
+      query = query.eq('show_instance.show.org_id', orgId);
+    }
+
+    const { data, error } = await query;
+
+    if (error || !data) {
+      return { data: null, error };
+    }
+
+    const rows: BookingHistoryRow[] = data.map((row: any) => {
+      const showInstance = Array.isArray(row.show_instance) ? row.show_instance[0] : row.show_instance;
+      return {
+        id: row.id,
+        show_instance_id: row.show_instance_id,
+        performer_id: row.performer_id,
+        booking_status: row.booking_status,
+        performance_role: row.performance_role ?? null,
+        show_id: showInstance?.show_id ?? '',
+        show_date: showInstance?.show_date ?? '',
+      };
+    });
+
+    return { data: rows, error: null };
+  },
+
+  async reorderShowInstancePerformers(
+    updates: Array<{ id: string; position: number }>
+  ): Promise<{ error: any }> {
+    const results = await Promise.all(
+      updates.map((u) => this.updateShowInstancePerformer(u.id, { position: u.position }))
+    );
+    const failed = results.find((r) => r.error);
+    return { error: failed?.error ?? null };
   }
 };
 

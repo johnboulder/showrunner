@@ -971,4 +971,39 @@ describe('performerService', () => {
       expect(data!.userId).toMatch(/^performer-/);
     });
   });
+
+  describe('listAllPerformers', () => {
+    it('fetches all performers ordered by stage_name ascending and transforms rows', async () => {
+      builder.__setAwaitPayload({
+        data: [
+          mkDbRow({ id: 'pf-1', stage_name: 'Claire Sundbye', user_id: null }),
+          mkDbRow({ id: 'pf-2', stage_name: 'John McCombs', user_id: 'u-2' }),
+        ],
+        error: null,
+      });
+
+      const { data, error } = await service.listAllPerformers();
+
+      expect(mockSupabase.from).toHaveBeenCalledWith('performer_profiles');
+      expect(builder.select).toHaveBeenCalledWith('*');
+      expect(builder.order).toHaveBeenCalledWith('stage_name', { ascending: true });
+      expect(error).toBeNull();
+      expect(data).toHaveLength(2);
+      expect(data![0].stageName).toBe('Claire Sundbye');
+      expect(data![0].userId).toBeNull();
+      expect(data![1].stageName).toBe('John McCombs');
+    });
+
+    it('returns error when database query fails', async () => {
+      builder.__setAwaitPayload({
+        data: null,
+        error: { message: 'RLS error' },
+      });
+
+      const { data, error } = await service.listAllPerformers();
+
+      expect(data).toBeNull();
+      expect(error).toEqual({ message: 'RLS error' });
+    });
+  });
 });
