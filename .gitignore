@@ -26,3 +26,8 @@ tsconfig.tsbuildinfo
 /test-results/
 /playwright-report/
 /playwright/.cache/
+
+# Local worktrees and brainstorm scratch
+/.worktrees/
+/.superpowers/
+
