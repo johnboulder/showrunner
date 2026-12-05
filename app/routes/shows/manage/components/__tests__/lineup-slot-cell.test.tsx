@@ -1,0 +1,256 @@
+import React from 'react';
+import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { LineupSlotCell } from '../lineup-slot-cell';
+import type { ShowInstancePerformer } from '~/services/shows-service';
+import type { PerformerProfile } from '~/services/performer-service';
+import type { PerformerStats } from '../../utils/performer-stats';
+
+const makeSlot = (overrides: Partial<ShowInstancePerformer> = {}): ShowInstancePerformer => ({
+  id: 'sip-1',
+  show_instance_id: 'inst-1',
+  performer_id: 'p-1',
+  position: 0,
+  performance_role: null,
+  booking_status: 'pending',
+  payment_currency: 'USD',
+  payment_status: 'unpaid',
+  performance_time: '10m',
+  invited_at: '2026-01-01T00:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  performer_profile: {
+    id: 'p-1',
+    user_id: '',
+    stage_name: 'Claire Sundbye',
+    specialties: [],
+  },
+  ...overrides,
+});
+
+const catalog: PerformerProfile[] = [
+  {
+    id: 'p-1',
+    userId: null,
+    stageName: 'Claire Sundbye',
+    specialties: [],
+    experienceLevel: 'beginner',
+    currency: 'USD',
+    availabilityStatus: 'available',
+    location: {},
+    socialLinks: {},
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+  },
+];
+
+describe('LineupSlotCell', () => {
+  it('renders Option B status stripes, dropped strikethrough + 0m pill, and conditional drop warning badge', () => {
+    const statsNoDrops = new Map<string, PerformerStats>([
+      ['p-1', { performerId: 'p-1', bookedCount: 7, confirmedCount: 7, dropCount: 0, lastBookedDate: '2026-03-02T20:00:00Z' }],
+    ]);
+
+    const { rerender, container } = render(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ booking_status: 'confirmed' })}
+        slotIndex={0}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={statsNoDrops}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+
+    expect(container.querySelector('.slot-stripe-confirmed')).toBeInTheDocument();
+    expect(screen.getByText('7×')).toBeInTheDocument();
+    expect(screen.queryByTestId('drop-warning-badge')).not.toBeInTheDocument();
+    expect(screen.getByText('10m')).toBeInTheDocument();
+
+    const statsWithDrop = new Map<string, PerformerStats>([
+      ['p-1', { performerId: 'p-1', bookedCount: 2, confirmedCount: 1, dropCount: 1, lastBookedDate: '2026-03-02T20:00:00Z' }],
+    ]);
+
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ booking_status: 'dropped', performance_time: '15m' })}
+        slotIndex={0}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={statsWithDrop}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+
+    expect(container.querySelector('.slot-stripe-dropped')).toBeInTheDocument();
+    expect(screen.getByText('Claire Sundbye')).toHaveClass('slot-name-dropped');
+    expect(screen.getByText('0m')).toBeInTheDocument();
+    expect(screen.getByTestId('drop-warning-badge')).toHaveTextContent('1');
+  });
+
+  it('cycles booking status on status button click', async () => {
+    const user = userEvent.setup();
+    const onStatusChange = jest.fn();
+
+    const { rerender } = render(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ booking_status: 'pending' })}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={onStatusChange}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Booking status: Unconfirmed/i }));
+    expect(onStatusChange).toHaveBeenCalledWith('confirmed');
+
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ booking_status: 'confirmed' })}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={onStatusChange}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /Booking status: Confirmed/i }));
+    expect(onStatusChange).toHaveBeenCalledWith('dropped');
+
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ booking_status: 'dropped' })}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={onStatusChange}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /Booking status: Dropped/i }));
+    expect(onStatusChange).toHaveBeenCalledWith('pending');
+  });
+
+  it('normalizes valid stage time edits and reverts invalid/empty edits on blur without calling onTimeChange', async () => {
+    const user = userEvent.setup();
+    const onTimeChange = jest.fn();
+
+    render(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot({ performance_time: '10m' })}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={onTimeChange}
+        onRemove={jest.fn()}
+      />
+    );
+
+    // Valid bare integer -> '15m'
+    await user.click(screen.getByRole('button', { name: /Stage time 10m/i }));
+    const timeInput = screen.getByLabelText(/Edit stage time/i);
+    await user.clear(timeInput);
+    await user.type(timeInput, '15{Enter}');
+    expect(onTimeChange).toHaveBeenCalledWith('15m');
+
+    // Invalid empty blur -> reverts to '10m', no callback
+    onTimeChange.mockClear();
+    await user.click(screen.getByRole('button', { name: /Stage time 10m/i }));
+    const timeInput2 = screen.getByLabelText(/Edit stage time/i);
+    await user.clear(timeInput2);
+    fireEvent.blur(timeInput2);
+    expect(onTimeChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Stage time 10m/i })).toBeInTheDocument();
+
+    // Invalid alphabetic blur -> reverts to '10m', no callback
+    await user.click(screen.getByRole('button', { name: /Stage time 10m/i }));
+    const timeInput3 = screen.getByLabelText(/Edit stage time/i);
+    await user.clear(timeInput3);
+    await user.type(timeInput3, 'abc');
+    fireEvent.blur(timeInput3);
+    expect(onTimeChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Stage time 10m/i })).toBeInTheDocument();
+  });
+
+  it('supports Alt+ArrowUp/Down reorder, remove button, contact log trigger, and + Add performer typeahead', async () => {
+    const user = userEvent.setup();
+    const onMoveUp = jest.fn();
+    const onMoveDown = jest.fn();
+    const onRemove = jest.fn();
+    const onLogContact = jest.fn();
+
+    const { rerender } = render(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot()}
+        slotIndex={1}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={onRemove}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        onLogConfirmationContact={onLogContact}
+      />
+    );
+
+    const cell = screen.getByTestId('lineup-slot-cell-1');
+    fireEvent.keyDown(cell, { key: 'ArrowUp', altKey: true });
+    fireEvent.keyDown(cell, { key: 'ArrowDown', altKey: true });
+    expect(onMoveUp).toHaveBeenCalledTimes(1);
+    expect(onMoveDown).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Log confirmation sent/i }));
+    expect(onLogContact).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Remove Claire Sundbye from lineup/i }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={null}
+        isAddPrompt={true}
+        slotIndex={2}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
+  });
+});
