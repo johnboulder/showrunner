@@ -29,5 +29,6 @@ tsconfig.tsbuildinfo
 
 # Local worktrees and brainstorm scratch
 /.worktrees/
+/worktrees/
 /.superpowers/
 
