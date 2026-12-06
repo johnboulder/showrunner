@@ -14,7 +14,6 @@ const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || 'test123456';
 
 async function login(page: Page) {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
 
   await expect(page.locator('nav').getByRole('button', { name: /^Sign In$/i }))
     .toBeVisible({ timeout: 15000 });
@@ -97,6 +96,7 @@ test.describe('Shows Navigation & Org Integration', () => {
 
   test('should navigate to performing via Shows dropdown', async ({ page }) => {
     await login(page);
+    await expect(page.getByRole('heading', { name: /my shows/i })).toBeVisible({ timeout: 10000 });
 
     const showsDropdown = page.locator('#shows-nav-dropdown');
     await expect(showsDropdown).toBeVisible({ timeout: 10000 });

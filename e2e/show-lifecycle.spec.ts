@@ -12,7 +12,6 @@ const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || 'test123456';
 
 async function login(page: Page) {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
 
   await expect(page.locator('nav').getByRole('button', { name: /^Sign In$/i }))
     .toBeVisible({ timeout: 15000 });
@@ -88,21 +87,21 @@ test.describe('Show Full Lifecycle (Create -> Manage -> Delete)', () => {
     await expect(page.getByText('12/20/2026')).toBeVisible({ timeout: 10000 });
 
     await page.getByTestId('create-instance-button').click();
-    await page.getByLabel(/show date/i).fill('2026-12-27');
-    await page.getByLabel(/show time/i).fill('21:00');
-    await page.getByLabel(/notes/i).fill('Second E2E date');
-    await page.getByRole('button', { name: /^add date$/i }).click();
+    await page.getByTestId('date-input').fill('2026-12-27');
+    await page.getByTestId('time-input').fill('21:00');
+    await page.getByTestId('notes-input').fill('Second E2E date');
+    await page.getByTestId('submit-instance-button').click();
     await expect(page.getByText('12/27/2026')).toBeVisible({ timeout: 10000 });
 
     // 3. Add multiple performers inline on the first date
     await page.getByRole('button', { name: /\+ add performer/i }).first().click();
-    const combobox = page.getByRole('combobox').first();
+    const combobox = page.getByPlaceholder('Type performer name...');
     await combobox.fill(performerOne);
     await combobox.press('Enter');
     await expect(page.getByText(performerOne)).toBeVisible({ timeout: 10000 });
 
     await page.getByRole('button', { name: /\+ add performer/i }).first().click();
-    const combobox2 = page.getByRole('combobox').first();
+    const combobox2 = page.getByPlaceholder('Type performer name...');
     await combobox2.fill(performerTwo);
     await combobox2.press('Enter');
     await expect(page.getByText(performerTwo)).toBeVisible({ timeout: 10000 });
@@ -115,10 +114,11 @@ test.describe('Show Full Lifecycle (Create -> Manage -> Delete)', () => {
     expect(box).not.toBeNull();
     expect(box!.y + box!.height).toBeLessThanOrEqual(900);
 
-    const backupCombobox = page.getByRole('combobox').first();
+    const backupCombobox = page.getByPlaceholder('Add backup performer...');
     await backupCombobox.fill(backupOne);
     await backupCombobox.press('Enter');
     await expect(page.getByText(backupOne)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 10000 });
 
     // 5. Promote backup, log confirmation contact, cycle status, toggle dropped, and edit stage time
     await page.getByRole('button', { name: new RegExp(`Promote ${backupOne}`, 'i') }).click();
@@ -144,9 +144,10 @@ test.describe('Show Full Lifecycle (Create -> Manage -> Delete)', () => {
     await expect(page.getByText(backupOne)).toBeVisible();
 
     // 9. Archive the show from the Manage Show toolbar, then permanently delete from Archived Shows
+    const manageUrl = page.url();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: /^archive show$/i }).click();
-    await page.waitForURL(/\/shows(\/producing|\/[^/]+\/manage)/, { timeout: 10000 });
+    await page.waitForURL((url) => url.href !== manageUrl, { timeout: 10000 });
 
     await page.goto('/shows/producing');
     await expect(page.getByText(mainShowTitle)).toHaveCount(0, { timeout: 10000 });

@@ -12,7 +12,6 @@ const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || 'test123456';
 
 async function login(page: Page) {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
 
   await expect(page.locator('nav').getByRole('button', { name: /^Sign In$/i }))
     .toBeVisible({ timeout: 15000 });
@@ -95,7 +94,7 @@ test.describe('Show UX Improvements Regression Suite', () => {
 
     // Add single performer and verify 7m default time
     await page.getByRole('button', { name: /\+ add performer/i }).first().click();
-    const combobox = page.getByRole('combobox').first();
+    const combobox = page.getByPlaceholder('Type performer name...');
     await combobox.fill(manualPerf);
     await combobox.press('Enter');
     await expect(page.getByText(manualPerf)).toBeVisible({ timeout: 10000 });
@@ -103,7 +102,7 @@ test.describe('Show UX Improvements Regression Suite', () => {
 
     // Multi-line paste 3 performers into next empty slot
     await page.getByRole('button', { name: /\+ add performer/i }).first().click();
-    const pasteTarget = page.getByRole('combobox').first();
+    const pasteTarget = page.getByPlaceholder('Type performer name...');
     await pasteTarget.evaluate(
       (el, text) => {
         const dt = new DataTransfer();
@@ -138,9 +137,10 @@ test.describe('Show UX Improvements Regression Suite', () => {
     await expect(page.getByText(pastePerf3)).toBeVisible();
 
     // Archive show -> restore from Archived Shows -> archive & permanently delete
+    const manageUrl = page.url();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: /^archive show$/i }).click();
-    await page.waitForURL(/\/shows(\/producing|\/[^/]+\/manage)/, { timeout: 10000 });
+    await page.waitForURL((url) => url.href !== manageUrl, { timeout: 10000 });
 
     await page.goto('/shows/producing');
     await expect(page.getByText(showTitle)).toHaveCount(0, { timeout: 10000 });
