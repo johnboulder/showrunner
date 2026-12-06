@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Offcanvas, Form, ButtonGroup, Button, Table, Badge } from 'react-bootstrap';
-import { FaSort, FaSortUp, FaSortDown, FaExclamationTriangle } from 'react-icons/fa';
+import { FaSort, FaSortUp, FaSortDown, FaExclamationTriangle, FaEdit, FaTrash } from 'react-icons/fa';
 import type { PerformerProfile } from '~/services/performer-service';
 import {
   type StatsBookingRow,
@@ -14,6 +14,9 @@ export interface PerformerStatsDrawerProps {
   bookingHistory: StatsBookingRow[];
   currentShowId: string;
   currentShowTitle: string;
+  canEditPerformers?: boolean;
+  onEditPerformer?: (performer: PerformerProfile) => void;
+  onDeletePerformer?: (performer: PerformerProfile) => void;
 }
 
 type SortKey = 'stageName' | 'bookedCount' | 'confirmedCount' | 'dropCount' | 'lastBookedDate';
@@ -26,6 +29,9 @@ export function PerformerStatsDrawer({
   bookingHistory,
   currentShowId,
   currentShowTitle,
+  canEditPerformers = false,
+  onEditPerformer,
+  onDeletePerformer,
 }: PerformerStatsDrawerProps) {
   const [scope, setScope] = useState<'all' | 'show'>('all');
   const [search, setSearch] = useState('');
@@ -45,6 +51,7 @@ export function PerformerStatsDrawer({
         const stats = statsMap.get(p.id);
         return {
           id: p.id,
+          performer: p,
           stageName: p.stageName || 'Unnamed Performer',
           bookedCount: stats?.bookedCount ?? 0,
           confirmedCount: stats?.confirmedCount ?? 0,
@@ -156,12 +163,13 @@ export function PerformerStatsDrawer({
                     {renderSortIcon('lastBookedDate')}
                   </button>
                 </th>
+                {canEditPerformers && <th className="text-end">Actions</th>}
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="text-center text-muted py-4">
+                  <td colSpan={canEditPerformers ? 6 : 5} className="text-center text-muted py-4">
                     No matching performers found.
                   </td>
                 </tr>
@@ -184,6 +192,36 @@ export function PerformerStatsDrawer({
                     <td className="text-end text-muted small">
                       {row.lastBookedDate ? new Date(row.lastBookedDate).toLocaleDateString() : '—'}
                     </td>
+                    {canEditPerformers && (
+                      <td className="text-end text-nowrap">
+                        {row.performer.userId === null && (
+                          <div className="d-inline-flex gap-1">
+                            {onEditPerformer && (
+                              <Button
+                                size="sm"
+                                variant="outline-secondary"
+                                aria-label={`Edit ${row.stageName}`}
+                                title={`Edit ${row.stageName}`}
+                                onClick={() => onEditPerformer(row.performer)}
+                              >
+                                <FaEdit aria-hidden="true" />
+                              </Button>
+                            )}
+                            {onDeletePerformer && (
+                              <Button
+                                size="sm"
+                                variant="outline-danger"
+                                aria-label={`Delete ${row.stageName}`}
+                                title={`Delete ${row.stageName}`}
+                                onClick={() => onDeletePerformer(row.performer)}
+                              >
+                                <FaTrash aria-hidden="true" />
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

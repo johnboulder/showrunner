@@ -98,4 +98,40 @@ describe('PerformerStatsDrawer', () => {
     await user.click(screen.getByRole('button', { name: /Last Booked/i }));
     await user.click(screen.getByRole('button', { name: /Confirmed/i }));
   });
+
+  it('renders Edit and Delete actions for external performers when canEditPerformers is true, and hides them for auth-linked performers', async () => {
+    const user = userEvent.setup();
+    const onEditPerformer = jest.fn();
+    const onDeletePerformer = jest.fn();
+    const mixedPerformers: PerformerProfile[] = [
+      makePerformer('p1', 'External Comic'),
+      { ...makePerformer('p2', 'Auth Comic'), userId: 'auth-user-1' },
+    ];
+
+    render(
+      <PerformerStatsDrawer
+        show={true}
+        onHide={jest.fn()}
+        performers={mixedPerformers}
+        bookingHistory={[]}
+        currentShowId="show-1"
+        currentShowTitle="Saturday Comedy"
+        canEditPerformers={true}
+        onEditPerformer={onEditPerformer}
+        onDeletePerformer={onDeletePerformer}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    const editBtn = screen.getByRole('button', { name: 'Edit External Comic' });
+    const deleteBtn = screen.getByRole('button', { name: 'Delete External Comic' });
+    expect(screen.queryByRole('button', { name: 'Edit Auth Comic' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Auth Comic' })).not.toBeInTheDocument();
+
+    await user.click(editBtn);
+    expect(onEditPerformer).toHaveBeenCalledWith(mixedPerformers[0]);
+
+    await user.click(deleteBtn);
+    expect(onDeletePerformer).toHaveBeenCalledWith(mixedPerformers[0]);
+  });
 });
