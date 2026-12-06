@@ -3,20 +3,37 @@ import { useParams, useNavigate } from 'react-router';
 import { Container, Button, Modal, Form, Alert, Spinner, Breadcrumb } from 'react-bootstrap';
 import { ProtectedRoute } from '../../../components/protected-route';
 import { useOrg } from '~/contexts/org-context';
+import { useAuth } from '~/contexts/supabase-auth-context';
+import { useRole } from '~/contexts/role-context';
 import {
   showsService,
+  getShowPermissions,
   type Show,
   type ShowInstance,
   type ShowInstancePerformer,
   type BookingHistoryRow,
+  type ShowRole,
+  type ShowShare,
+  type ShareableUser,
 } from '~/services/shows-service';
-import { performerService, type PerformerProfile } from '~/services/performer-service';
+import {
+  performerService,
+  type PerformerProfile,
+  type CreatePerformerProfile,
+} from '~/services/performer-service';
 import { contactLogService, type PerformerContactSummary } from '~/services/contact-log-service';
 import { DEFAULT_PERFORMANCE_TIME } from './utils/performance-time';
 import { computePerformerStatsMap, isDroppedStatus } from './utils/performer-stats';
+import { findFuzzyPerformerMatches } from './utils/fuzzy-match';
 import { ScheduleSheet } from './components/schedule-sheet';
 import { PerformerStatsDrawer } from './components/performer-stats-drawer';
 import { ShowSettingsModal } from './components/show-settings-modal';
+import { ShowShareModal } from './components/show-share-modal';
+import {
+  FuzzyMatchConfirmModal,
+  type FuzzyMatchItem,
+} from './components/fuzzy-match-confirm-modal';
+import { PerformerEditModal } from './components/performer-edit-modal';
 import type { PerformerTypeaheadSelection } from './components/performer-typeahead';
 
 export const meta = () => {
@@ -61,6 +78,8 @@ function ManageShow() {
   const { showId } = useParams<{ showId: string }>();
   const navigate = useNavigate();
   const { activeOrg, isLoading: orgLoading } = useOrg();
+  const { user } = useAuth();
+  const { isAdmin } = useRole();
 
   const [show, setShow] = useState<Show | null>(null);
   const [allShows, setAllShows] = useState<Show[]>([]);
@@ -96,6 +115,31 @@ function ManageShow() {
   const [isSavingTicketUrl, setIsSavingTicketUrl] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
+  // Collaboration & Sharing
+  const [showShares, setShowShares] = useState<ShowShare[]>([]);
+  const [shareableUsers, setShareableUsers] = useState<ShareableUser[]>([]);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [isLoadingShares, setIsLoadingShares] = useState(false);
+
+  // Inline Date Editing
+  const [editingDateInstanceId, setEditingDateInstanceId] = useState<string | null>(null);
+
+  // Fuzzy Performer Confirmation
+  const [fuzzyModalItems, setFuzzyModalItems] = useState<FuzzyMatchItem[] | null>(null);
+  const fuzzyResolverRef = useRef<((res: Array<PerformerProfile | null> | null) => void) | null>(null);
+
+  // Performer Edit Modal
+  const [editingPerformer, setEditingPerformer] = useState<PerformerProfile | null>(null);
+
+  const userShowRole: ShowRole | null = useMemo(() => {
+    if (!show) return null;
+    if (isAdmin || show.created_by === user?.id) return 'owner';
+    const match = showShares.find((s) => s.user_id === user?.id);
+    return match?.role ?? 'viewer';
+  }, [show, isAdmin, user?.id, showShares]);
+
+  const permissions = useMemo(() => getShowPermissions(userShowRole), [userShowRole]);
+
   const defaultPerformerTime = show?.default_performer_time || DEFAULT_PERFORMANCE_TIME;
 
   const statsMap = useMemo(() => computePerformerStatsMap(bookingHistory), [bookingHistory]);
@@ -108,12 +152,19 @@ function ManageShow() {
       setError(null);
       setSaveState('idle');
 
-      const [showsRes, instancesRes, historyRes, performersRes] = await Promise.all([
+      const [showsRes, instancesRes, historyRes, performersRes, sharesRes] = await Promise.all([
         showsService.getShows(activeOrg?.id),
         showsService.getShowInstancesWithPerformers(showId),
         showsService.getOrgBookingHistory(activeOrg?.id),
         performerService.listAllPerformers(),
+        Promise.resolve(showsService.getShowShares?.(showId)).catch(() => ({ data: [], error: null })),
       ]);
+
+      if (sharesRes && !sharesRes.error && sharesRes.data) {
+        setShowShares(sharesRes.data);
+      } else {
+        setShowShares([]);
+      }
 
       if (showsRes.error) {
         setShow(null);
@@ -206,27 +257,82 @@ function ManageShow() {
     }
   };
 
+  const promptFuzzyMatches = (items: FuzzyMatchItem[]): Promise<Array<PerformerProfile | null> | null> => {
+    return new Promise((resolve) => {
+      fuzzyResolverRef.current = resolve;
+      setFuzzyModalItems(items);
+    });
+  };
+
+  const resolveBatchPerformerNames = async (names: string[]): Promise<PerformerProfile[] | null> => {
+    const exactOrNull: Array<{ name: string; performer: PerformerProfile | null; fuzzyIdx: number }> = [];
+    const fuzzyItems: FuzzyMatchItem[] = [];
+
+    for (const name of names) {
+      const lower = name.trim().toLowerCase();
+      const exact = performersCatalog.find((p) => (p.stageName ?? '').trim().toLowerCase() === lower);
+      if (exact) {
+        exactOrNull.push({ name, performer: exact, fuzzyIdx: -1 });
+      } else {
+        const matches = findFuzzyPerformerMatches(name, performersCatalog);
+        if (matches.length > 0) {
+          const fuzzyIdx = fuzzyItems.length;
+          fuzzyItems.push({ typedName: name, matches });
+          exactOrNull.push({ name, performer: null, fuzzyIdx });
+        } else {
+          exactOrNull.push({ name, performer: null, fuzzyIdx: -1 });
+        }
+      }
+    }
+
+    let fuzzyResolutions: Array<PerformerProfile | null> = [];
+    if (fuzzyItems.length > 0) {
+      const confirmed = await promptFuzzyMatches(fuzzyItems);
+      if (confirmed === null) {
+        return null;
+      }
+      fuzzyResolutions = confirmed;
+    }
+
+    const resolved: PerformerProfile[] = [];
+    for (const entry of exactOrNull) {
+      if (entry.performer) {
+        resolved.push(entry.performer);
+        continue;
+      }
+      if (entry.fuzzyIdx >= 0 && fuzzyResolutions[entry.fuzzyIdx]) {
+        resolved.push(fuzzyResolutions[entry.fuzzyIdx]!);
+        continue;
+      }
+      const { data, error: createError } = await performerService.findOrCreatePerformerByName(
+        entry.name,
+        null
+      );
+      if (createError || !data) {
+        setSaveState('error');
+        setError(createError?.message || `Failed to create performer "${entry.name}"`);
+        return null;
+      }
+      setPerformersCatalog((prev) =>
+        prev.some((p) => p.id === data.id)
+          ? prev
+          : [...prev, data].sort((a, b) => (a.stageName ?? '').localeCompare(b.stageName ?? ''))
+      );
+      resolved.push(data);
+    }
+
+    return resolved;
+  };
+
   const resolvePerformerFromSelection = async (
     selection: PerformerTypeaheadSelection
   ): Promise<PerformerProfile | null> => {
     if (selection.type === 'existing') {
       return selection.performer;
     }
-    const { data, error: createError } = await performerService.findOrCreatePerformerByName(
-      selection.stageName,
-      null
-    );
-    if (createError || !data) {
-      setSaveState('error');
-      setError(createError?.message || `Failed to create performer "${selection.stageName}"`);
-      return null;
-    }
-    setPerformersCatalog((prev) =>
-      prev.some((p) => p.id === data.id)
-        ? prev
-        : [...prev, data].sort((a, b) => (a.stageName ?? '').localeCompare(b.stageName ?? ''))
-    );
-    return data;
+    const batch = await resolveBatchPerformerNames([selection.stageName]);
+    if (!batch || batch.length === 0) return null;
+    return batch[0];
   };
 
   const handleSelectSlotPerformer = async (
@@ -879,6 +985,7 @@ function ManageShow() {
   const handleSaveSettings = async (updates: {
     default_performer_time: string;
     message_template: string | null;
+    booking_message_template: string | null;
   }) => {
     if (!show) return;
     const { data, error: updateError } = await showsService.updateShow(show.id, updates);
@@ -889,6 +996,168 @@ function ManageShow() {
     setShow(data);
     setAllShows((prev) => prev.map((s) => (s.id === data.id ? data : s)));
     setShowSettingsModal(false);
+  };
+
+  const handleOpenShareModal = async () => {
+    if (!show) return;
+    setShowShareModal(true);
+    setIsLoadingShares(true);
+    try {
+      const [sharesRes, usersRes] = await Promise.all([
+        showsService.getShowShares(show.id),
+        showsService.getShareableOrgUsers(show.org_id),
+      ]);
+      if (sharesRes.data) setShowShares(sharesRes.data);
+      if (usersRes.data) setShareableUsers(usersRes.data);
+    } finally {
+      setIsLoadingShares(false);
+    }
+  };
+
+  const handleShareByEmail = async (email: string, role: 'admin' | 'editor' | 'viewer') => {
+    if (!show) return;
+    const { data, error: shareErr } = await showsService.shareShowByEmail(show.id, email, role);
+    if (shareErr || !data) {
+      throw new Error(shareErr?.message || 'Failed to share show');
+    }
+    setShowShares((prev) => {
+      const exists = prev.some((s) => s.id === data.id);
+      return exists ? prev.map((s) => (s.id === data.id ? data : s)) : [...prev, data];
+    });
+  };
+
+  const handleUpdateShareRole = async (shareId: string, role: 'admin' | 'editor' | 'viewer') => {
+    const { error: updErr } = await showsService.updateShowShareRole(shareId, role);
+    if (updErr) {
+      setError(updErr.message || 'Failed to update collaborator role');
+      return;
+    }
+    setShowShares((prev) => prev.map((s) => (s.id === shareId ? { ...s, role } : s)));
+  };
+
+  const handleRemoveShare = async (shareId: string) => {
+    const { error: rmErr } = await showsService.removeShowShare(shareId);
+    if (rmErr) {
+      setError(rmErr.message || 'Failed to remove collaborator');
+      return;
+    }
+    setShowShares((prev) => prev.filter((s) => s.id !== shareId));
+  };
+
+  const handleCreateInlineInstance = async (isoDate: string, performerLines?: string[]) => {
+    if (!showId) return;
+    const { data, error: createError } = await showsService.createShowInstance({
+      show_id: showId,
+      show_date: isoDate,
+    });
+    if (createError || !data) {
+      setError(createError?.message || 'Failed to create show date');
+      return;
+    }
+    setInstances((prev) =>
+      [...prev, data].sort((a, b) => new Date(a.show_date).getTime() - new Date(b.show_date).getTime())
+    );
+    setInstancePerformers((prev) => ({ ...prev, [data.id]: [] }));
+    if (performerLines && performerLines.length > 0) {
+      await handleMultiLinePaste(data.id, null, 0, performerLines);
+    }
+  };
+
+  const handleDuplicateInstance = async (sourceInstanceId: string) => {
+    const source = instances.find((i) => i.id === sourceInstanceId);
+    if (!source) return;
+    const lastDateMs = instances.reduce(
+      (max, inst) => Math.max(max, new Date(inst.show_date).getTime()),
+      new Date(source.show_date).getTime()
+    );
+    const nextDate = new Date(lastDateMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error: dupError } = await showsService.duplicateShowInstance(
+      sourceInstanceId,
+      nextDate
+    );
+    if (dupError || !data) {
+      setError(dupError?.message || 'Failed to duplicate show date');
+      return;
+    }
+    setInstances((prev) =>
+      [...prev, data].sort((a, b) => new Date(a.show_date).getTime() - new Date(b.show_date).getTime())
+    );
+    setInstancePerformers((prev) => ({ ...prev, [data.id]: data.performers ?? [] }));
+    setEditingDateInstanceId(data.id);
+  };
+
+  const handleUpdateInstanceDate = async (instanceId: string, newIsoDate: string) => {
+    const { data, error: updError } = await showsService.updateShowInstance(instanceId, {
+      show_date: newIsoDate,
+    });
+    if (updError) {
+      setError(updError.message || 'Failed to update show date');
+      return;
+    }
+    setInstances((prev) =>
+      prev
+        .map((inst) =>
+          inst.id === instanceId ? { ...inst, show_date: data?.show_date ?? newIsoDate } : inst
+        )
+        .sort((a, b) => new Date(a.show_date).getTime() - new Date(b.show_date).getTime())
+    );
+    setEditingDateInstanceId(null);
+  };
+
+  const handleSavePerformerEdit = async (
+    performerId: string,
+    updates: Partial<CreatePerformerProfile>
+  ) => {
+    const { data, error: updError } = await performerService.updatePerformerById(
+      performerId,
+      updates
+    );
+    if (updError || !data) {
+      setError(updError?.message || 'Failed to update performer');
+      return;
+    }
+    setPerformersCatalog((prev) =>
+      prev
+        .map((p) => (p.id === performerId ? data : p))
+        .sort((a, b) => (a.stageName ?? '').localeCompare(b.stageName ?? ''))
+    );
+    setInstancePerformers((prev) => {
+      const next: Record<string, ShowInstancePerformer[]> = {};
+      for (const [instId, list] of Object.entries(prev)) {
+        next[instId] = list.map((entry) =>
+          entry.performer_id === performerId
+            ? { ...entry, performer_profile: toPerformerProfileSummary(data) }
+            : entry
+        );
+      }
+      return next;
+    });
+    setEditingPerformer(null);
+  };
+
+  const handleDeletePerformer = async (performer: PerformerProfile) => {
+    const label = performer.stageName || 'this performer';
+    if (
+      !window.confirm(
+        `Delete "${label}" from the performer catalog? This will also remove their lineup entries and booking history.`
+      )
+    ) {
+      return;
+    }
+    const { error: delError } = await performerService.deletePerformerById(performer.id);
+    if (delError) {
+      setError(delError.message || 'Failed to delete performer');
+      return;
+    }
+    setPerformersCatalog((prev) => prev.filter((p) => p.id !== performer.id));
+    setInstancePerformers((prev) => {
+      const next: Record<string, ShowInstancePerformer[]> = {};
+      for (const [instId, list] of Object.entries(prev)) {
+        next[instId] = list.filter((entry) => entry.performer_id !== performer.id);
+      }
+      return next;
+    });
+    setBookingHistory((prev) => prev.filter((h) => h.performer_id !== performer.id));
   };
 
   const handleSaveTicketUrl = async (e: React.FormEvent) => {
@@ -978,20 +1247,8 @@ function ManageShow() {
 
     if (toAddNames.length === 0) return;
 
-    const resolvedPerformers: PerformerProfile[] = [];
-    for (const name of toAddNames) {
-      const lower = name.toLowerCase();
-      const existing = performersCatalog.find(
-        (p) => (p.stageName ?? '').trim().toLowerCase() === lower
-      );
-      if (existing) {
-        resolvedPerformers.push(existing);
-      } else {
-        const created = await resolvePerformerFromSelection({ type: 'new', stageName: name });
-        if (!created) return;
-        resolvedPerformers.push(created);
-      }
-    }
+    const resolvedPerformers = await resolveBatchPerformerNames(toAddNames);
+    if (!resolvedPerformers || resolvedPerformers.length === 0) return;
 
     const instance = instances.find((i) => i.id === instanceId);
     const shouldResetFirst = Boolean(existingSlot && isDroppedStatus(existingSlot.booking_status));
@@ -1220,6 +1477,7 @@ function ManageShow() {
           onOpenCreateShow={() => setShowCreateShowModal(true)}
           onArchiveShow={handleArchiveShow}
           onOpenSettings={() => setShowSettingsModal(true)}
+          onOpenShareModal={handleOpenShareModal}
           onEditTicketLink={(inst) => {
             setEditingTicketInstance(inst);
             setTicketUrlInput(inst.ticket_url ?? '');
@@ -1227,6 +1485,13 @@ function ManageShow() {
           }}
           onCopyError={(msg) => setError(msg)}
           onOpenCreateInstance={() => setShowCreateInstanceModal(true)}
+          onCreateInlineInstance={handleCreateInlineInstance}
+          onDuplicateInstance={handleDuplicateInstance}
+          onUpdateInstanceDate={handleUpdateInstanceDate}
+          editingDateInstanceId={editingDateInstanceId}
+          onStartEditDate={(id) => setEditingDateInstanceId(id)}
+          onCancelEditDate={() => setEditingDateInstanceId(null)}
+          permissions={permissions}
           onDeleteInstance={handleDeleteInstance}
           onOpenStatsDrawer={() => setShowStatsDrawer(true)}
           onSelectSlotPerformer={handleSelectSlotPerformer}
@@ -1247,6 +1512,9 @@ function ManageShow() {
           bookingHistory={bookingHistory}
           currentShowId={show.id}
           currentShowTitle={show.title}
+          canEditPerformers={permissions.canManageLineup}
+          onEditPerformer={(perf) => setEditingPerformer(perf)}
+          onDeletePerformer={handleDeletePerformer}
         />
 
         {/* Add Show Date Modal */}
@@ -1371,6 +1639,42 @@ function ManageShow() {
           show={show}
           onClose={() => setShowSettingsModal(false)}
           onSave={handleSaveSettings}
+        />
+
+        <ShowShareModal
+          open={showShareModal}
+          showTitle={show.title}
+          shares={showShares}
+          shareableUsers={shareableUsers}
+          isLoading={isLoadingShares}
+          onClose={() => setShowShareModal(false)}
+          onShareByEmail={handleShareByEmail}
+          onUpdateRole={handleUpdateShareRole}
+          onRemoveShare={handleRemoveShare}
+        />
+
+        <FuzzyMatchConfirmModal
+          open={Boolean(fuzzyModalItems)}
+          items={fuzzyModalItems ?? []}
+          onConfirm={(resolutions) => {
+            const resolver = fuzzyResolverRef.current;
+            fuzzyResolverRef.current = null;
+            setFuzzyModalItems(null);
+            resolver?.(resolutions);
+          }}
+          onCancel={() => {
+            const resolver = fuzzyResolverRef.current;
+            fuzzyResolverRef.current = null;
+            setFuzzyModalItems(null);
+            resolver?.(null);
+          }}
+        />
+
+        <PerformerEditModal
+          open={Boolean(editingPerformer)}
+          performer={editingPerformer}
+          onClose={() => setEditingPerformer(null)}
+          onSave={handleSavePerformerEdit}
         />
 
         {/* Ticket Link Modal */}

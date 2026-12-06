@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner, Nav } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner, Nav, Badge } from 'react-bootstrap';
 import { FaArchive, FaUndo, FaTrash } from 'react-icons/fa';
 import { ProtectedRoute } from '../../components/protected-route';
-import { showsService, type Show } from '~/services/shows-service';
+import { showsService, getShowPermissions, type Show, type ShowRole } from '~/services/shows-service';
 import { useOrg } from '~/contexts/org-context';
+import { useAuth } from '../../contexts/supabase-auth-context';
+import { useRole } from '../../contexts/role-context';
 
 function ShowsProducing() {
   const [shows, setShows] = useState<Show[]>([]);
   const [archivedShows, setArchivedShows] = useState<Show[]>([]);
+  const [shareRoles, setShareRoles] = useState<Record<string, ShowRole>>({});
   const [viewMode, setViewMode] = useState<'active' | 'archived'>('active');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -18,10 +21,35 @@ function ShowsProducing() {
   const [newShowDescription, setNewShowDescription] = useState('');
   const navigate = useNavigate();
   const { activeOrg } = useOrg();
+  const { user } = useAuth();
+  const { isAdmin } = useRole();
 
   useEffect(() => {
     loadShows();
   }, [activeOrg?.id, viewMode]);
+
+  const resolveShareRoles = async (list: Show[]) => {
+    if (!user?.id || isAdmin) return;
+    const nonOwned = list.filter((s) => s.created_by && s.created_by !== user.id);
+    if (nonOwned.length === 0) return;
+    const entries = await Promise.all(
+      nonOwned.map(async (s) => {
+        try {
+          const res = await showsService.getShowShares?.(s.id);
+          const match = res?.data?.find((sh) => sh.user_id === user.id);
+          return [s.id, match?.role ?? 'viewer'] as const;
+        } catch {
+          return [s.id, 'viewer'] as const;
+        }
+      })
+    );
+    setShareRoles((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+  };
+
+  const getRoleForShow = (show: Show): ShowRole => {
+    if (isAdmin || !show.created_by || show.created_by === user?.id) return 'owner';
+    return shareRoles[show.id] ?? 'viewer';
+  };
 
   const loadShows = async () => {
     try {
@@ -31,14 +59,18 @@ function ShowsProducing() {
         if (error) {
           setError(error.message);
         } else {
-          setArchivedShows(data || []);
+          const list = data || [];
+          setArchivedShows(list);
+          await resolveShareRoles(list);
         }
       } else {
         const { data, error } = await showsService.getShows(activeOrg?.id);
         if (error) {
           setError(error.message);
         } else {
-          setShows(data || []);
+          const list = data || [];
+          setShows(list);
+          await resolveShareRoles(list);
         }
       }
     } catch {
@@ -193,11 +225,17 @@ function ShowsProducing() {
             </div>
           ) : (
             <Row>
-              {archivedShows.map((show) => (
+              {archivedShows.map((show) => {
+                const perms = getShowPermissions(getRoleForShow(show));
+                const isShared = Boolean(user?.id && show.created_by && show.created_by !== user.id);
+                return (
                 <Col key={show.id} md={6} lg={4} className="mb-4">
                   <Card className="h-100 show-card">
                     <Card.Body className="d-flex flex-column">
-                      <Card.Title className="mb-3">{show.title}</Card.Title>
+                      <Card.Title className="mb-3 d-flex align-items-center justify-content-between gap-2">
+                        <span>{show.title}</span>
+                        {isShared && <Badge bg="info">Shared</Badge>}
+                      </Card.Title>
                       {show.description && (
                         <Card.Text className="text-muted flex-grow-1">
                           {show.description}
@@ -210,33 +248,36 @@ function ShowsProducing() {
                             ? new Date(show.archived_at).toLocaleDateString()
                             : new Date(show.updated_at).toLocaleDateString()}
                         </small>
-                        <div className="d-flex gap-2">
-                          <Button
-                            variant="outline-success"
-                            size="sm"
-                            aria-label={`Restore ${show.title}`}
-                            title={`Restore ${show.title}`}
-                            onClick={(e) => handleRestoreShow(e, show)}
-                            className="d-inline-flex align-items-center gap-1"
-                          >
-                            <FaUndo aria-hidden="true" /> Restore
-                          </Button>
-                          <Button
-                            variant="outline-danger"
-                            size="sm"
-                            aria-label={`Delete ${show.title}`}
-                            title={`Delete ${show.title}`}
-                            onClick={(e) => handlePermanentDeleteShow(e, show)}
-                            className="d-inline-flex align-items-center gap-1"
-                          >
-                            <FaTrash aria-hidden="true" /> Delete
-                          </Button>
-                        </div>
+                        {perms.canArchiveOrDelete && (
+                          <div className="d-flex gap-2">
+                            <Button
+                              variant="outline-success"
+                              size="sm"
+                              aria-label={`Restore ${show.title}`}
+                              title={`Restore ${show.title}`}
+                              onClick={(e) => handleRestoreShow(e, show)}
+                              className="d-inline-flex align-items-center gap-1"
+                            >
+                              <FaUndo aria-hidden="true" /> Restore
+                            </Button>
+                            <Button
+                              variant="outline-danger"
+                              size="sm"
+                              aria-label={`Delete ${show.title}`}
+                              title={`Delete ${show.title}`}
+                              onClick={(e) => handlePermanentDeleteShow(e, show)}
+                              className="d-inline-flex align-items-center gap-1"
+                            >
+                              <FaTrash aria-hidden="true" /> Delete
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     </Card.Body>
                   </Card>
                 </Col>
-              ))}
+                );
+              })}
             </Row>
           )
         ) : shows.length === 0 ? (
@@ -248,7 +289,10 @@ function ShowsProducing() {
           </div>
         ) : (
           <Row>
-            {shows.map((show) => (
+            {shows.map((show) => {
+              const perms = getShowPermissions(getRoleForShow(show));
+              const isShared = Boolean(user?.id && show.created_by && show.created_by !== user.id);
+              return (
               <Col key={show.id} md={6} lg={4} className="mb-4">
                 <Card
                   className="h-100 show-card"
@@ -256,7 +300,10 @@ function ShowsProducing() {
                   onClick={() => handleShowClick(show.id)}
                 >
                   <Card.Body className="d-flex flex-column">
-                    <Card.Title className="mb-3">{show.title}</Card.Title>
+                    <Card.Title className="mb-3 d-flex align-items-center justify-content-between gap-2">
+                      <span>{show.title}</span>
+                      {isShared && <Badge bg="info">Shared</Badge>}
+                    </Card.Title>
                     {show.description && (
                       <Card.Text className="text-muted flex-grow-1">
                         {show.description}
@@ -266,21 +313,24 @@ function ShowsProducing() {
                       <small className="text-muted">
                         Created: {new Date(show.created_at).toLocaleDateString()}
                       </small>
-                      <Button
-                        variant="outline-warning"
-                        size="sm"
-                        aria-label={`Archive ${show.title}`}
-                        title={`Archive ${show.title}`}
-                        onClick={(e) => handleArchiveShow(e, show)}
-                        className="d-inline-flex align-items-center gap-1"
-                      >
-                        <FaArchive aria-hidden="true" />
-                      </Button>
+                      {perms.canArchiveOrDelete && (
+                        <Button
+                          variant="outline-warning"
+                          size="sm"
+                          aria-label={`Archive ${show.title}`}
+                          title={`Archive ${show.title}`}
+                          onClick={(e) => handleArchiveShow(e, show)}
+                          className="d-inline-flex align-items-center gap-1"
+                        >
+                          <FaArchive aria-hidden="true" />
+                        </Button>
+                      )}
                     </div>
                   </Card.Body>
                 </Card>
               </Col>
-            ))}
+              );
+            })}
           </Row>
         )}
 

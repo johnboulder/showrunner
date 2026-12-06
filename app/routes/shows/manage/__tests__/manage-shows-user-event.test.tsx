@@ -12,20 +12,32 @@ jest.mock('react-router', () => ({
   useNavigate: jest.fn(),
 }));
 
-jest.mock('~/services/shows-service', () => ({
-  showsService: {
-    getShows: jest.fn(),
-    createShow: jest.fn(),
-    getShowInstancesWithPerformers: jest.fn(),
-    getOrgBookingHistory: jest.fn(),
-    createShowInstance: jest.fn(),
-    deleteShowInstance: jest.fn(),
-    addPerformerToShowInstance: jest.fn(),
-    updateShowInstancePerformer: jest.fn(),
-    removePerformerFromShowInstance: jest.fn(),
-    updatePerformerBookingStatus: jest.fn(),
-    reorderShowInstancePerformers: jest.fn(),
-  },
+jest.mock('~/services/shows-service', () => {
+  const actual = jest.requireActual('~/services/shows-service');
+  return {
+    ...actual,
+    showsService: {
+      getShows: jest.fn(),
+      createShow: jest.fn(),
+      getShowInstancesWithPerformers: jest.fn(),
+      getOrgBookingHistory: jest.fn(),
+      createShowInstance: jest.fn(),
+      deleteShowInstance: jest.fn(),
+      addPerformerToShowInstance: jest.fn(),
+      updateShowInstancePerformer: jest.fn(),
+      removePerformerFromShowInstance: jest.fn(),
+      updatePerformerBookingStatus: jest.fn(),
+      reorderShowInstancePerformers: jest.fn(),
+    },
+  };
+});
+
+jest.mock('~/contexts/supabase-auth-context', () => ({
+  useAuth: () => ({ user: { id: 'u1' }, isAuthenticated: true, isLoading: false }),
+}));
+
+jest.mock('~/contexts/role-context', () => ({
+  useRole: () => ({ isAdmin: false }),
 }));
 
 jest.mock('~/services/performer-service', () => ({

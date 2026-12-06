@@ -11,11 +11,16 @@ const mockShowsService = {
   archiveShow: jest.fn(),
   unarchiveShow: jest.fn(),
   deleteShow: jest.fn(),
+  getShowShares: jest.fn(),
 };
 
-jest.mock('../../../services/shows-service', () => ({
-  get showsService() { return mockShowsService; },
-}));
+jest.mock('../../../services/shows-service', () => {
+  const actual = jest.requireActual('../../../services/shows-service');
+  return {
+    ...actual,
+    get showsService() { return mockShowsService; },
+  };
+});
 
 const mockUseOrg = {
   activeOrg: { id: 'org-1', name: 'Test Org' } as { id: string; name: string } | null,
@@ -30,6 +35,11 @@ jest.mock('../../../contexts/org-context', () => ({
 
 jest.mock('../../../contexts/supabase-auth-context', () => ({
   useAuth: () => ({ user: { id: 'user-1' }, isAuthenticated: true, isLoading: false }),
+}));
+
+let mockIsAdmin = false;
+jest.mock('../../../contexts/role-context', () => ({
+  useRole: () => ({ isAdmin: mockIsAdmin }),
 }));
 
 jest.mock('../../../components/protected-route', () => ({
@@ -48,7 +58,9 @@ const renderWithRouter = () =>
 describe('Shows Producing Page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsAdmin = false;
     mockShowsService.getShows.mockResolvedValue({ data: [], error: null });
+    mockShowsService.getShowShares.mockResolvedValue({ data: [], error: null });
     mockUseOrg.activeOrg = { id: 'org-1', name: 'Test Org' };
   });
 
@@ -156,5 +168,22 @@ describe('Shows Producing Page', () => {
       expect(mockShowsService.deleteShow).toHaveBeenCalledWith('arch-2');
       expect(screen.queryByText('Gone Show')).not.toBeInTheDocument();
     });
+  });
+
+  it('displays Shared badge and hides Archive button for non-owner editor/viewer shows', async () => {
+    mockShowsService.getShows.mockResolvedValueOnce({
+      data: [{ id: 'shared-1', title: 'Shared Show', created_by: 'other-user', created_at: '2026-01-01' }],
+      error: null,
+    });
+    mockShowsService.getShowShares.mockResolvedValueOnce({
+      data: [{ id: 'sh-1', show_id: 'shared-1', user_id: 'user-1', email: 'me@x.com', role: 'editor', created_at: '2026-01-01' }],
+      error: null,
+    });
+
+    renderWithRouter();
+
+    expect(await screen.findByText('Shared Show')).toBeInTheDocument();
+    expect(screen.getByText('Shared')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive Shared Show' })).not.toBeInTheDocument();
   });
 });

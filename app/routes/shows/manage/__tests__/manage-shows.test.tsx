@@ -12,30 +12,52 @@ jest.mock('react-router', () => ({
   useNavigate: jest.fn(),
 }));
 
-jest.mock('~/services/shows-service', () => ({
-  showsService: {
-    getShows: jest.fn(),
-    createShow: jest.fn(),
-    updateShow: jest.fn(),
-    archiveShow: jest.fn(),
-    getShowInstancesWithPerformers: jest.fn(),
-    getOrgBookingHistory: jest.fn(),
-    createShowInstance: jest.fn(),
-    updateShowInstance: jest.fn(),
-    deleteShowInstance: jest.fn(),
-    addPerformerToShowInstance: jest.fn(),
-    updateShowInstancePerformer: jest.fn(),
-    removePerformerFromShowInstance: jest.fn(),
-    updatePerformerBookingStatus: jest.fn(),
-    reorderShowInstancePerformers: jest.fn(),
-  },
-}));
+jest.mock('~/services/shows-service', () => {
+  const actual = jest.requireActual('~/services/shows-service');
+  return {
+    ...actual,
+    showsService: {
+      getShows: jest.fn(),
+      createShow: jest.fn(),
+      updateShow: jest.fn(),
+      archiveShow: jest.fn(),
+      getShowInstancesWithPerformers: jest.fn(),
+      getOrgBookingHistory: jest.fn(),
+      createShowInstance: jest.fn(),
+      updateShowInstance: jest.fn(),
+      deleteShowInstance: jest.fn(),
+      duplicateShowInstance: jest.fn(),
+      getShowShares: jest.fn(),
+      getShareableOrgUsers: jest.fn(),
+      shareShowByEmail: jest.fn(),
+      updateShowShareRole: jest.fn(),
+      removeShowShare: jest.fn(),
+      addPerformerToShowInstance: jest.fn(),
+      updateShowInstancePerformer: jest.fn(),
+      removePerformerFromShowInstance: jest.fn(),
+      updatePerformerBookingStatus: jest.fn(),
+      reorderShowInstancePerformers: jest.fn(),
+    },
+  };
+});
 
 jest.mock('~/services/performer-service', () => ({
   performerService: {
     listAllPerformers: jest.fn(),
     findOrCreatePerformerByName: jest.fn(),
+    updatePerformerById: jest.fn(),
+    deletePerformerById: jest.fn(),
   },
+}));
+
+let mockAuthUser: { id: string } | null = { id: 'user-1' };
+jest.mock('~/contexts/supabase-auth-context', () => ({
+  useAuth: () => ({ user: mockAuthUser, isAuthenticated: true, isLoading: false }),
+}));
+
+let mockIsAdmin = false;
+jest.mock('~/contexts/role-context', () => ({
+  useRole: () => ({ isAdmin: mockIsAdmin }),
 }));
 
 jest.mock('~/services/contact-log-service', () => ({
@@ -597,6 +619,7 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
       expect(mockShows.updateShow).toHaveBeenCalledWith('show-1', {
         default_performer_time: '8m',
         message_template: 'Lineup [Show]',
+        booking_message_template: expect.any(String),
       });
     });
   });
@@ -712,6 +735,144 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await waitFor(() => {
       expect(mockShows.archiveShow).toHaveBeenCalledWith('show-1');
       expect(mockNav).toHaveBeenCalledWith('/shows/show-2/manage');
+    });
+  });
+
+  it('prompts FuzzyMatchConfirmModal on near-match name and uses existing performer on Confirm', async () => {
+    const user = userEvent.setup();
+    mockShows.addPerformerToShowInstance.mockResolvedValueOnce({
+      data: { ...baseInstance.performers![0], id: 'sip-fuzzy', performer_id: 'p-2' },
+      error: null,
+    });
+    mockPerformers.listAllPerformers.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'p-1',
+          userId: null,
+          stageName: 'Claire Sundbye',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'p-2',
+          userId: null,
+          stageName: 'John Doe',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    await user.type(screen.getByPlaceholderText('Type performer name...'), 'Jhon Doe{Enter}');
+
+    expect(await screen.findByText('Confirm Performer Match')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => {
+      expect(mockPerformers.findOrCreatePerformerByName).not.toHaveBeenCalled();
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ performer_id: 'p-2' })
+      );
+    });
+  });
+
+  it('supports inline New Date creation with multi-line performers, duplicate date, and performer edit/delete', async () => {
+    const user = userEvent.setup();
+    (mockShows as any).duplicateShowInstance.mockResolvedValueOnce({
+      data: {
+        ...baseInstance,
+        id: 'inst-dup',
+        show_date: '2026-01-13T20:00:00.000Z',
+        performers: [],
+      },
+      error: null,
+    });
+    mockShows.createShowInstance.mockResolvedValueOnce({
+      data: {
+        ...baseInstance,
+        id: 'inst-inline',
+        show_date: '2026-12-20T20:00:00.000Z',
+        performers: [],
+      },
+      error: null,
+    });
+    (mockPerformers as any).updatePerformerById.mockResolvedValueOnce({
+      data: {
+        id: 'p-1',
+        userId: null,
+        stageName: 'Claire Updated',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+    (mockShows as any).deletePerformerById = undefined;
+    mockShows.updateShowInstance.mockResolvedValue({ data: baseInstance, error: null });
+    (mockPerformers as any).deletePerformerById.mockResolvedValueOnce({ error: null });
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    // Inline New Date
+    const newDateInput = screen.getByLabelText('New show date');
+    await user.type(newDateInput, '12/20/2026{Enter}');
+    await waitFor(() => {
+      expect(mockShows.createShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ show_id: 'show-1' })
+      );
+    });
+
+    // Duplicate Date
+    await user.click(screen.getAllByRole('button', { name: /Duplicate show date/i })[0]);
+    await waitFor(() => {
+      expect((mockShows as any).duplicateShowInstance).toHaveBeenCalledWith(
+        'inst-1',
+        expect.any(String)
+      );
+    });
+
+    // Edit & Delete Performer in Roster & Stats drawer
+    await user.click(screen.getByRole('button', { name: /Roster & Stats/i }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Claire Sundbye' }));
+    const nameInput = screen.getByLabelText('Stage Name *');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Claire Updated');
+    await user.click(screen.getByRole('button', { name: 'Save Performer' }));
+
+    await waitFor(() => {
+      expect((mockPerformers as any).updatePerformerById).toHaveBeenCalledWith(
+        'p-1',
+        expect.objectContaining({ stageName: 'Claire Updated' })
+      );
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Claire Updated' }));
+    await waitFor(() => {
+      expect((mockPerformers as any).deletePerformerById).toHaveBeenCalledWith('p-1');
     });
   });
 });
