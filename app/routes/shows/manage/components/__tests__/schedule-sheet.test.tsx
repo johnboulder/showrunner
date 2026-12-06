@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ScheduleSheet, type ScheduleSheetProps } from '../schedule-sheet';
+import { getShowPermissions } from '~/services/shows-service';
 import type { Show, ShowInstance, ShowInstancePerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
 
@@ -332,5 +333,91 @@ describe('ScheduleSheet', () => {
     });
 
     expect(onMultiLinePaste).toHaveBeenCalledWith('inst-jan', expect.objectContaining({ id: 's1' }), 0, ['Alice', 'Bob']);
+  });
+
+  it('enforces viewer permissions and hides restricted actions', () => {
+    render(
+      <ScheduleSheet
+        {...buildProps({
+          permissions: getShowPermissions('viewer'),
+          onArchiveShow: jest.fn(),
+          onOpenSettings: jest.fn(),
+          onOpenShareModal: jest.fn(),
+          onDuplicateInstance: jest.fn(),
+          onCreateInlineInstance: jest.fn(),
+        })}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /Archive show/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Share show/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add Show Date/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Duplicate show date/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('New show date')).not.toBeInTheDocument();
+  });
+
+  it('supports Share button, inline New Date typing and multi-line paste, Duplicate date, inline date edit, and copy booking message', async () => {
+    const user = userEvent.setup();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const onOpenShareModal = jest.fn();
+    const onCreateInlineInstance = jest.fn().mockResolvedValue(undefined);
+    const onDuplicateInstance = jest.fn();
+    const onUpdateInstanceDate = jest.fn().mockResolvedValue(undefined);
+
+    const { rerender } = render(
+      <ScheduleSheet
+        {...buildProps({
+          onOpenShareModal,
+          onCreateInlineInstance,
+          onDuplicateInstance,
+          onUpdateInstanceDate,
+        })}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Share show/i }));
+    expect(onOpenShareModal).toHaveBeenCalledTimes(1);
+
+    // Invalid inline date shows error
+    const newDateInput = screen.getByLabelText('New show date');
+    await user.type(newDateInput, 'not-a-date{Enter}');
+    expect(screen.getByText(/Invalid date/i)).toBeInTheDocument();
+    expect(onCreateInlineInstance).not.toHaveBeenCalled();
+
+    // Multi-line paste in New Date column
+    fireEvent.paste(newDateInput, {
+      clipboardData: { getData: () => '12/20/2026\nAlice\nBob' },
+    });
+    expect(onCreateInlineInstance).toHaveBeenCalledWith(expect.any(String), ['Alice', 'Bob']);
+
+    // Duplicate date button
+    const dupButtons = screen.getAllByRole('button', { name: /Duplicate show date/i });
+    await user.click(dupButtons[0]);
+    expect(onDuplicateInstance).toHaveBeenCalledWith('inst-jan');
+
+    // Copy booking message from cell
+    await user.click(screen.getAllByRole('button', { name: 'Copy booking message for Claire Sundbye' })[0]);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Claire Sundbye'));
+
+    // Inline date edit
+    rerender(
+      <ScheduleSheet
+        {...buildProps({
+          editingDateInstanceId: 'inst-jan',
+          onUpdateInstanceDate,
+          onCancelEditDate: jest.fn(),
+        })}
+      />
+    );
+    const editDateInput = screen.getByLabelText('Edit show date');
+    await user.clear(editDateInput);
+    await user.type(editDateInput, '12/25/2026{Enter}');
+    expect(onUpdateInstanceDate).toHaveBeenCalledWith('inst-jan', expect.any(String));
   });
 });

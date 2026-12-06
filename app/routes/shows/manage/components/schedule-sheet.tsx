@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { Button, Form } from 'react-bootstrap';
 import {
   FaPlus,
@@ -16,8 +16,16 @@ import {
   FaTicketAlt,
   FaEdit,
   FaCheck,
+  FaCopy,
+  FaShareAlt,
 } from 'react-icons/fa';
-import type { Show, ShowInstance, ShowInstancePerformer } from '~/services/shows-service';
+import {
+  getShowPermissions,
+  type Show,
+  type ShowInstance,
+  type ShowInstancePerformer,
+  type ShowPermissions,
+} from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerContactSummary } from '~/services/contact-log-service';
 import { type PerformerStats, isDroppedStatus } from '../utils/performer-stats';
@@ -26,7 +34,8 @@ import {
   parsePerformanceTime,
   formatTotalRuntime,
 } from '../utils/performance-time';
-import { renderGroupChatMessage } from '../utils/message-template';
+import { renderGroupChatMessage, renderBookingMessage } from '../utils/message-template';
+import { parseInlineShowDate } from '../utils/date-parser';
 import { LineupSlotCell } from './lineup-slot-cell';
 import {
   PerformerTypeahead,
@@ -46,9 +55,17 @@ export interface ScheduleSheetProps {
   onOpenCreateShow: () => void;
   onArchiveShow?: () => void;
   onOpenSettings?: () => void;
+  onOpenShareModal?: () => void;
   onEditTicketLink?: (instance: ShowInstance) => void;
   onCopyError?: (message: string) => void;
   onOpenCreateInstance: () => void;
+  onCreateInlineInstance?: (isoDate: string, performerLines?: string[]) => Promise<void> | void;
+  onDuplicateInstance?: (instanceId: string) => void;
+  onUpdateInstanceDate?: (instanceId: string, newIsoDate: string) => Promise<void> | void;
+  editingDateInstanceId?: string | null;
+  onStartEditDate?: (instanceId: string) => void;
+  onCancelEditDate?: () => void;
+  permissions?: ShowPermissions;
   onDeleteInstance: (instanceId: string) => void;
   onOpenStatsDrawer: () => void;
   onSelectSlotPerformer: (
@@ -107,9 +124,17 @@ export function ScheduleSheet({
   onOpenCreateShow,
   onArchiveShow,
   onOpenSettings,
+  onOpenShareModal,
   onEditTicketLink,
   onCopyError,
   onOpenCreateInstance,
+  onCreateInlineInstance,
+  onDuplicateInstance,
+  onUpdateInstanceDate,
+  editingDateInstanceId,
+  onStartEditDate,
+  onCancelEditDate,
+  permissions: permissionsProp,
   onDeleteInstance,
   onOpenStatsDrawer,
   onSelectSlotPerformer,
@@ -122,6 +147,7 @@ export function ScheduleSheet({
   onPromoteBackup,
   onLogConfirmationContact,
 }: ScheduleSheetProps) {
+  const permissions = permissionsProp ?? getShowPermissions('owner');
   const [showDroppedInline, setShowDroppedInline] = useState(true);
   const [backupsExpanded, setBackupsExpanded] = useState(true);
   const [addingBackupFor, setAddingBackupFor] = useState<string | null>(null);
@@ -130,18 +156,104 @@ export function ScheduleSheet({
   const [copiedMessageFor, setCopiedMessageFor] = useState<string | null>(null);
   const [copiedTicketFor, setCopiedTicketFor] = useState<string | null>(null);
 
-  const copyToClipboard = async (text: string, onSuccess: () => void) => {
+  const [newDateText, setNewDateText] = useState('');
+  const [newDateError, setNewDateError] = useState<string | null>(null);
+  const [isCreatingInlineDate, setIsCreatingInlineDate] = useState(false);
+
+  const [editDateText, setEditDateText] = useState('');
+  const [editDateError, setEditDateError] = useState<string | null>(null);
+  const editDateInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingDateInstanceId) {
+      const target = instances.find((i) => i.id === editingDateInstanceId);
+      setEditDateText(target ? formatInstanceHeader(target.show_date).dateText : '');
+      setEditDateError(null);
+      setTimeout(() => {
+        editDateInputRef.current?.focus();
+        editDateInputRef.current?.select();
+      }, 0);
+    }
+  }, [editingDateInstanceId, instances]);
+
+  const copyToClipboard = async (text: string, onSuccess?: () => void): Promise<boolean> => {
     try {
       if (!navigator.clipboard?.writeText) {
         onCopyError?.('Clipboard is not available in this browser.');
-        return;
+        return false;
       }
       await navigator.clipboard.writeText(text);
-      onSuccess();
+      onSuccess?.();
+      return true;
     } catch {
       onCopyError?.('Failed to copy to clipboard.');
+      return false;
     }
   };
+
+  const submitNewInlineDate = async (raw: string, performerLines?: string[]) => {
+    if (!onCreateInlineInstance) return;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setNewDateError(null);
+      return;
+    }
+    const parsed = parseInlineShowDate(trimmed);
+    if (!parsed) {
+      setNewDateError('Invalid date (try e.g. 12/20/2026 8:00 PM)');
+      return;
+    }
+    setNewDateError(null);
+    setIsCreatingInlineDate(true);
+    try {
+      await onCreateInlineInstance(parsed.isoDate, performerLines);
+      setNewDateText('');
+    } finally {
+      setIsCreatingInlineDate(false);
+    }
+  };
+
+  const handleNewDateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void submitNewInlineDate(newDateText);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setNewDateText('');
+      setNewDateError(null);
+    }
+  };
+
+  const handleNewDatePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (!onCreateInlineInstance) return;
+    const text = e.clipboardData.getData('text/plain');
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    if (lines.length > 1) {
+      e.preventDefault();
+      const [firstLine, ...performerLines] = lines;
+      setNewDateText(firstLine);
+      void submitNewInlineDate(firstLine, performerLines);
+    }
+  };
+
+  const submitEditDate = async (instanceId: string) => {
+    if (!onUpdateInstanceDate) {
+      onCancelEditDate?.();
+      return;
+    }
+    const parsed = parseInlineShowDate(editDateText);
+    if (!parsed) {
+      setEditDateError('Invalid date');
+      return;
+    }
+    setEditDateError(null);
+    await onUpdateInstanceDate(instanceId, parsed.isoDate);
+  };
+
+  const showNewDateCol = Boolean(permissions.canManageDates && onCreateInlineInstance);
 
   const columnData = useMemo(() => {
     return instances.map((instance) => {
@@ -278,7 +390,7 @@ export function ScheduleSheet({
             <FaPlus aria-hidden="true" /> New Show
           </Button>
 
-          {onArchiveShow && (
+          {permissions.canArchiveOrDelete && onArchiveShow && (
             <Button
               size="sm"
               variant="outline-warning"
@@ -291,7 +403,20 @@ export function ScheduleSheet({
             </Button>
           )}
 
-          {onOpenSettings && (
+          {permissions.canManageShares && onOpenShareModal && (
+            <Button
+              size="sm"
+              variant="outline-light"
+              onClick={onOpenShareModal}
+              aria-label="Share show"
+              title="Share show"
+              className="d-inline-flex align-items-center gap-1"
+            >
+              <FaShareAlt aria-hidden="true" /> Share
+            </Button>
+          )}
+
+          {permissions.canEditSettings && onOpenSettings && (
             <Button
               size="sm"
               variant="outline-light"
@@ -326,15 +451,17 @@ export function ScheduleSheet({
             <FaUsers aria-hidden="true" /> Roster &amp; Stats ({performersCatalog.length})
           </Button>
 
-          <Button
-            size="sm"
-            variant="success"
-            onClick={onOpenCreateInstance}
-            data-testid="create-instance-button"
-            className="d-inline-flex align-items-center gap-1"
-          >
-            <FaPlus aria-hidden="true" /> Add Show Date
-          </Button>
+          {permissions.canManageDates && (
+            <Button
+              size="sm"
+              variant="success"
+              onClick={onOpenCreateInstance}
+              data-testid="create-instance-button"
+              className="d-inline-flex align-items-center gap-1"
+            >
+              <FaPlus aria-hidden="true" /> Add Show Date
+            </Button>
+          )}
         </div>
       </div>
 
@@ -344,9 +471,31 @@ export function ScheduleSheet({
           <p className="text-muted small mb-3">
             Add your first show date to start building your side-by-side lineup spreadsheet.
           </p>
-          <Button variant="primary" size="sm" onClick={onOpenCreateInstance}>
-            <FaPlus className="me-1" aria-hidden="true" /> Add First Show Date
-          </Button>
+          {permissions.canManageDates && onCreateInlineInstance && (
+            <div className="mx-auto mb-3" style={{ maxWidth: '280px' }}>
+              <Form.Control
+                size="sm"
+                type="text"
+                aria-label="New show date"
+                placeholder="Type or paste date (e.g. 12/20/2026)"
+                value={newDateText}
+                disabled={isCreatingInlineDate}
+                onChange={(e) => {
+                  setNewDateText(e.target.value);
+                  if (newDateError) setNewDateError(null);
+                }}
+                onKeyDown={handleNewDateKeyDown}
+                onPaste={handleNewDatePaste}
+                className="schedule-inline-date-input"
+              />
+              {newDateError && <div className="text-danger small mt-1">{newDateError}</div>}
+            </div>
+          )}
+          {permissions.canManageDates && (
+            <Button variant="primary" size="sm" onClick={onOpenCreateInstance}>
+              <FaPlus className="me-1" aria-hidden="true" /> Add First Show Date
+            </Button>
+          )}
         </div>
       ) : (
         <div className="schedule-sheet-scroll">
@@ -362,9 +511,51 @@ export function ScheduleSheet({
                     <th key={instance.id} scope="col" title={instance.notes || undefined}>
                       <div className="d-flex justify-content-between align-items-start gap-1">
                         <div className="flex-grow-1 text-center">
-                          <div className="schedule-date-month">{month}</div>
-                          <div className="schedule-date-num">{dateText}</div>
-                          <div className="schedule-date-day">{dayAndTime}</div>
+                          {editingDateInstanceId === instance.id ? (
+                            <div className="px-1">
+                              <Form.Control
+                                ref={editDateInputRef}
+                                size="sm"
+                                type="text"
+                                aria-label="Edit show date"
+                                value={editDateText}
+                                onChange={(e) => {
+                                  setEditDateText(e.target.value);
+                                  if (editDateError) setEditDateError(null);
+                                }}
+                                onBlur={() => void submitEditDate(instance.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void submitEditDate(instance.id);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    onCancelEditDate?.();
+                                  }
+                                }}
+                                className="schedule-inline-date-input"
+                              />
+                              {editDateError && (
+                                <div className="text-danger" style={{ fontSize: '10px' }}>
+                                  {editDateError}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div
+                              onClick={() => {
+                                if (permissions.canManageDates && onStartEditDate) {
+                                  onStartEditDate(instance.id);
+                                }
+                              }}
+                              style={permissions.canManageDates && onStartEditDate ? { cursor: 'pointer' } : undefined}
+                              title={permissions.canManageDates && onStartEditDate ? 'Click to edit date' : undefined}
+                            >
+                              <div className="schedule-date-month">{month}</div>
+                              <div className="schedule-date-num">{dateText}</div>
+                              <div className="schedule-date-day">{dayAndTime}</div>
+                            </div>
+                          )}
                           <div className="d-flex justify-content-center align-items-center gap-2 mt-1">
                             <button
                               type="button"
@@ -414,7 +605,7 @@ export function ScheduleSheet({
                                     <FaTicketAlt aria-hidden="true" style={{ fontSize: '12px' }} />
                                   )}
                                 </button>
-                                {onEditTicketLink && (
+                                {permissions.canManageDates && onEditTicketLink && (
                                   <button
                                     type="button"
                                     className="btn btn-link btn-sm text-secondary p-0"
@@ -427,6 +618,7 @@ export function ScheduleSheet({
                                 )}
                               </>
                             ) : (
+                              permissions.canManageDates &&
                               onEditTicketLink && (
                                 <button
                                   type="button"
@@ -439,22 +631,62 @@ export function ScheduleSheet({
                                 </button>
                               )
                             )}
+
+                            {permissions.canManageDates && onDuplicateInstance && (
+                              <button
+                                type="button"
+                                className="btn btn-link btn-sm text-secondary p-0"
+                                title="Duplicate show date"
+                                aria-label={`Duplicate show date ${dateText}`}
+                                onClick={() => onDuplicateInstance(instance.id)}
+                              >
+                                <FaCopy aria-hidden="true" style={{ fontSize: '11px' }} />
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-link btn-sm text-danger p-0"
-                          title="Delete show date"
-                          aria-label={`Delete show date ${dateText}`}
-                          data-testid={`delete-instance-button-${instance.id}`}
-                          onClick={() => onDeleteInstance(instance.id)}
-                        >
-                          <FaTrash aria-hidden="true" style={{ fontSize: '11px' }} />
-                        </button>
+                        {permissions.canManageDates && (
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm text-danger p-0"
+                            title="Delete show date"
+                            aria-label={`Delete show date ${dateText}`}
+                            data-testid={`delete-instance-button-${instance.id}`}
+                            onClick={() => onDeleteInstance(instance.id)}
+                          >
+                            <FaTrash aria-hidden="true" style={{ fontSize: '11px' }} />
+                          </button>
+                        )}
                       </div>
                     </th>
                   );
                 })}
+                {showNewDateCol && (
+                  <th scope="col" className="schedule-new-date-col align-top">
+                    <div className="schedule-date-month mb-1">New Date</div>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      aria-label="New show date"
+                      placeholder="Date or paste..."
+                      value={newDateText}
+                      disabled={isCreatingInlineDate}
+                      onChange={(e) => {
+                        setNewDateText(e.target.value);
+                        if (newDateError) setNewDateError(null);
+                      }}
+                      onBlur={() => void submitNewInlineDate(newDateText)}
+                      onKeyDown={handleNewDateKeyDown}
+                      onPaste={handleNewDatePaste}
+                      className="schedule-inline-date-input"
+                    />
+                    {newDateError && (
+                      <div className="text-danger mt-1" style={{ fontSize: '10px' }}>
+                        {newDateError}
+                      </div>
+                    )}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -534,6 +766,24 @@ export function ScheduleSheet({
                               ? () => onLogConfirmationContact(col.instance.id, entry.performer_id)
                               : undefined
                           }
+                          readOnly={!permissions.canManageLineup}
+                          onCopyBookingMessage={
+                            entry
+                              ? () => {
+                                  const msg = renderBookingMessage(currentShow.booking_message_template, {
+                                    performerName: entry.performer_profile?.stage_name || 'Performer',
+                                    showTitle: currentShow.title,
+                                    showDateIso: col.instance.show_date,
+                                    performanceTime:
+                                      entry.performance_time ||
+                                      currentShow.default_performer_time ||
+                                      DEFAULT_PERFORMANCE_TIME,
+                                    ticketUrl: col.instance.ticket_url,
+                                  });
+                                  return copyToClipboard(msg);
+                                }
+                              : undefined
+                          }
                           draggableProps={
                             entry
                               ? {
@@ -589,6 +839,7 @@ export function ScheduleSheet({
                       </td>
                     );
                   })}
+                  {showNewDateCol && <td className="schedule-new-date-col bg-light" />}
                 </tr>
               ))}
 
@@ -603,6 +854,7 @@ export function ScheduleSheet({
                     {formatTotalRuntime(col.totalMinutes)}
                   </td>
                 ))}
+                {showNewDateCol && <td className="schedule-new-date-col" />}
               </tr>
 
               {/* Collapsible Backups Section */}
@@ -617,7 +869,7 @@ export function ScheduleSheet({
                     {backupsExpanded ? <FaChevronDown aria-hidden="true" /> : <FaChevronRight aria-hidden="true" />}
                   </button>
                 </td>
-                <td colSpan={columnData.length}>
+                <td colSpan={columnData.length + (showNewDateCol ? 1 : 0)}>
                   Backups (In case someone drops — excluded from runtime)
                 </td>
               </tr>
@@ -632,55 +884,60 @@ export function ScheduleSheet({
                         return (
                           <div key={backup.id} className="backup-item-row">
                             <span className="text-truncate">{backupName}</span>
-                            <span className="d-inline-flex align-items-center gap-1 flex-shrink-0">
-                              <button
-                                type="button"
-                                className="btn btn-link btn-sm p-0 text-success"
-                                aria-label={`Promote ${backupName} to lineup`}
-                                title="Promote to active lineup"
-                                onClick={() => onPromoteBackup(col.instance.id, backup.id)}
-                              >
-                                <FaArrowUp aria-hidden="true" style={{ fontSize: '11px' }} />
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-link btn-sm p-0 text-danger"
-                                aria-label={`Remove backup ${backupName}`}
-                                title="Remove backup"
-                                onClick={() => onRemoveSlot(col.instance.id, backup.id)}
-                              >
-                                <FaTimes aria-hidden="true" style={{ fontSize: '11px' }} />
-                              </button>
-                            </span>
+                            {permissions.canManageLineup && (
+                              <span className="d-inline-flex align-items-center gap-1 flex-shrink-0">
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm p-0 text-success"
+                                  aria-label={`Promote ${backupName} to lineup`}
+                                  title="Promote to active lineup"
+                                  onClick={() => onPromoteBackup(col.instance.id, backup.id)}
+                                >
+                                  <FaArrowUp aria-hidden="true" style={{ fontSize: '11px' }} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm p-0 text-danger"
+                                  aria-label={`Remove backup ${backupName}`}
+                                  title="Remove backup"
+                                  onClick={() => onRemoveSlot(col.instance.id, backup.id)}
+                                >
+                                  <FaTimes aria-hidden="true" style={{ fontSize: '11px' }} />
+                                </button>
+                              </span>
+                            )}
                           </div>
                         );
                       })}
-                      {addingBackupFor === col.instance.id ? (
-                        <div className="p-1">
-                          <PerformerTypeahead
-                            performers={performersCatalog}
-                            statsMap={statsMap}
-                            activePerformerIdsOnDate={col.allBackupAndActiveIds}
-                            placeholder="Add backup performer..."
-                            autoFocus
-                            onSelect={(selection) => {
-                              setAddingBackupFor(null);
-                              onAddBackup(col.instance.id, selection);
-                            }}
-                            onCancel={() => setAddingBackupFor(null)}
-                          />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="slot-empty-trigger py-1"
-                          onClick={() => setAddingBackupFor(col.instance.id)}
-                        >
-                          + Add backup
-                        </button>
+                      {permissions.canManageLineup && (
+                        addingBackupFor === col.instance.id ? (
+                          <div className="p-1">
+                            <PerformerTypeahead
+                              performers={performersCatalog}
+                              statsMap={statsMap}
+                              activePerformerIdsOnDate={col.allBackupAndActiveIds}
+                              placeholder="Add backup performer..."
+                              autoFocus
+                              onSelect={(selection) => {
+                                setAddingBackupFor(null);
+                                onAddBackup(col.instance.id, selection);
+                              }}
+                              onCancel={() => setAddingBackupFor(null)}
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="slot-empty-trigger py-1"
+                            onClick={() => setAddingBackupFor(col.instance.id)}
+                          >
+                            + Add backup
+                          </button>
+                        )
                       )}
                     </td>
                   ))}
+                  {showNewDateCol && <td className="schedule-new-date-col bg-light" />}
                 </tr>
               )}
             </tbody>

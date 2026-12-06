@@ -112,6 +112,18 @@ body {
   z-index: 4;
 }
 
+.schedule-new-date-col {
+  min-width: 170px;
+  max-width: 220px;
+  background: #f8fafc;
+}
+
+.schedule-inline-date-input {
+  width: 100%;
+  font-size: 12px;
+  text-align: center;
+}
+
 .schedule-date-month {
   font-size: 11px;
   color: #64748b;
