@@ -8,6 +8,9 @@ import { MemoryRouter } from 'react-router';
 const mockShowsService = {
   getShows: jest.fn(),
   createShow: jest.fn(),
+  archiveShow: jest.fn(),
+  unarchiveShow: jest.fn(),
+  deleteShow: jest.fn(),
 };
 
 jest.mock('../../../services/shows-service', () => ({
@@ -95,6 +98,63 @@ describe('Shows Producing Page', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /create new show/i })).toBeInTheDocument();
+    });
+  });
+
+  it('archives an active show instead of deleting it', async () => {
+    mockShowsService.getShows.mockResolvedValueOnce({
+      data: [{ id: 'show-1', title: 'Comedy Night', created_at: '2026-01-01' }],
+      error: null,
+    });
+    mockShowsService.archiveShow.mockResolvedValueOnce({ data: { id: 'show-1', is_archived: true }, error: null });
+    jest.spyOn(window, 'confirm').mockReturnValueOnce(true);
+
+    renderWithRouter();
+
+    const archiveBtn = await screen.findByRole('button', { name: 'Archive Comedy Night' });
+    expect(screen.queryByRole('button', { name: 'Delete Comedy Night' })).not.toBeInTheDocument();
+
+    fireEvent.click(archiveBtn);
+    await waitFor(() => {
+      expect(mockShowsService.archiveShow).toHaveBeenCalledWith('show-1');
+      expect(screen.queryByText('Comedy Night')).not.toBeInTheDocument();
+    });
+  });
+
+  it('switches to Archived Shows tab and supports Restore and permanent Delete', async () => {
+    mockShowsService.getShows
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({
+        data: [
+          { id: 'arch-1', title: 'Old Show', created_at: '2026-01-01', updated_at: '2026-01-02', archived_at: '2026-01-02' },
+          { id: 'arch-2', title: 'Gone Show', created_at: '2026-01-01', updated_at: '2026-01-02', archived_at: '2026-01-02' },
+        ],
+        error: null,
+      });
+    mockShowsService.unarchiveShow.mockResolvedValueOnce({ data: { id: 'arch-1', is_archived: false }, error: null });
+    mockShowsService.deleteShow.mockResolvedValueOnce({ error: null });
+    jest.spyOn(window, 'confirm').mockReturnValueOnce(true);
+
+    renderWithRouter();
+
+    fireEvent.click(await screen.findByText('Archived Shows'));
+
+    await waitFor(() => {
+      expect(mockShowsService.getShows).toHaveBeenCalledWith('org-1', { archivedOnly: true });
+      expect(screen.getByText('Old Show')).toBeInTheDocument();
+      expect(screen.getByText('Gone Show')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Old Show' }));
+    await waitFor(() => {
+      expect(mockShowsService.unarchiveShow).toHaveBeenCalledWith('arch-1');
+      expect(screen.queryByText('Old Show')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Gone Show' }));
+    await waitFor(() => {
+      expect(mockShowsService.deleteShow).toHaveBeenCalledWith('arch-2');
+      expect(screen.queryByText('Gone Show')).not.toBeInTheDocument();
     });
   });
 });

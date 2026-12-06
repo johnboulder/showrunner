@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner } from 'react-bootstrap';
-import { FaTrash } from 'react-icons/fa';
+import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner, Nav } from 'react-bootstrap';
+import { FaArchive, FaUndo, FaTrash } from 'react-icons/fa';
 import { ProtectedRoute } from '../../components/protected-route';
 import { showsService, type Show } from '~/services/shows-service';
 import { useOrg } from '~/contexts/org-context';
 
 function ShowsProducing() {
   const [shows, setShows] = useState<Show[]>([]);
+  const [archivedShows, setArchivedShows] = useState<Show[]>([]);
+  const [viewMode, setViewMode] = useState<'active' | 'archived'>('active');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -19,16 +21,25 @@ function ShowsProducing() {
 
   useEffect(() => {
     loadShows();
-  }, [activeOrg?.id]);
+  }, [activeOrg?.id, viewMode]);
 
   const loadShows = async () => {
     try {
       setIsLoading(true);
-      const { data, error } = await showsService.getShows(activeOrg?.id);
-      if (error) {
-        setError(error.message);
+      if (viewMode === 'archived') {
+        const { data, error } = await showsService.getShows(activeOrg?.id, { archivedOnly: true });
+        if (error) {
+          setError(error.message);
+        } else {
+          setArchivedShows(data || []);
+        }
       } else {
-        setShows(data || []);
+        const { data, error } = await showsService.getShows(activeOrg?.id);
+        if (error) {
+          setError(error.message);
+        } else {
+          setShows(data || []);
+        }
       }
     } catch {
       setError('Failed to load shows');
@@ -69,9 +80,48 @@ function ShowsProducing() {
     navigate(`/shows/${showId}/manage`);
   };
 
-  const handleDeleteShow = async (e: React.MouseEvent, show: Show) => {
+  const handleArchiveShow = async (e: React.MouseEvent, show: Show) => {
     e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete "${show.title}"? This will also delete all scheduled dates and lineups.`)) {
+    if (
+      !window.confirm(
+        `Archive "${show.title}"? You can restore or permanently delete it from Archived Shows.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const { error: archiveError } = await showsService.archiveShow(show.id);
+      if (archiveError) {
+        setError(archiveError.message || 'Failed to archive show');
+        return;
+      }
+      setShows((prev) => prev.filter((s) => s.id !== show.id));
+    } catch {
+      setError('Failed to archive show');
+    }
+  };
+
+  const handleRestoreShow = async (e: React.MouseEvent, show: Show) => {
+    e.stopPropagation();
+    try {
+      const { error: restoreError } = await showsService.unarchiveShow(show.id);
+      if (restoreError) {
+        setError(restoreError.message || 'Failed to restore show');
+        return;
+      }
+      setArchivedShows((prev) => prev.filter((s) => s.id !== show.id));
+    } catch {
+      setError('Failed to restore show');
+    }
+  };
+
+  const handlePermanentDeleteShow = async (e: React.MouseEvent, show: Show) => {
+    e.stopPropagation();
+    if (
+      !window.confirm(
+        `Permanently delete "${show.title}"? This will also delete all scheduled dates and lineups and cannot be undone.`
+      )
+    ) {
       return;
     }
     try {
@@ -80,7 +130,7 @@ function ShowsProducing() {
         setError(deleteError.message || 'Failed to delete show');
         return;
       }
-      setShows((prev) => prev.filter((s) => s.id !== show.id));
+      setArchivedShows((prev) => prev.filter((s) => s.id !== show.id));
     } catch {
       setError('Failed to delete show');
     }
@@ -100,16 +150,32 @@ function ShowsProducing() {
   return (
     <ProtectedRoute>
       <Container className="mt-4">
-        <div className="d-flex justify-content-between align-items-center mb-4">
+        <div className="d-flex justify-content-between align-items-center mb-3">
           <h1>My Shows</h1>
-          <Button
-            variant="primary"
-            onClick={() => setShowCreateModal(true)}
-            size="lg"
-          >
-            + Create New Show
-          </Button>
+          {viewMode === 'active' && (
+            <Button
+              variant="primary"
+              onClick={() => setShowCreateModal(true)}
+              size="lg"
+            >
+              + Create New Show
+            </Button>
+          )}
         </div>
+
+        <Nav
+          variant="tabs"
+          activeKey={viewMode}
+          onSelect={(k) => setViewMode((k as 'active' | 'archived') || 'active')}
+          className="mb-4"
+        >
+          <Nav.Item>
+            <Nav.Link eventKey="active">Active Shows</Nav.Link>
+          </Nav.Item>
+          <Nav.Item>
+            <Nav.Link eventKey="archived">Archived Shows</Nav.Link>
+          </Nav.Item>
+        </Nav>
 
         {error && (
           <Alert variant="danger" onClose={() => setError(null)} dismissible>
@@ -117,7 +183,63 @@ function ShowsProducing() {
           </Alert>
         )}
 
-        {shows.length === 0 ? (
+        {viewMode === 'archived' ? (
+          archivedShows.length === 0 ? (
+            <div className="text-center py-5">
+              <h3 className="text-muted mb-2">No archived shows</h3>
+              <p className="text-muted mb-0">
+                Archived shows appear here and can be restored or permanently deleted.
+              </p>
+            </div>
+          ) : (
+            <Row>
+              {archivedShows.map((show) => (
+                <Col key={show.id} md={6} lg={4} className="mb-4">
+                  <Card className="h-100 show-card">
+                    <Card.Body className="d-flex flex-column">
+                      <Card.Title className="mb-3">{show.title}</Card.Title>
+                      {show.description && (
+                        <Card.Text className="text-muted flex-grow-1">
+                          {show.description}
+                        </Card.Text>
+                      )}
+                      <div className="mt-auto d-flex justify-content-between align-items-center gap-2">
+                        <small className="text-muted">
+                          Archived:{' '}
+                          {show.archived_at
+                            ? new Date(show.archived_at).toLocaleDateString()
+                            : new Date(show.updated_at).toLocaleDateString()}
+                        </small>
+                        <div className="d-flex gap-2">
+                          <Button
+                            variant="outline-success"
+                            size="sm"
+                            aria-label={`Restore ${show.title}`}
+                            title={`Restore ${show.title}`}
+                            onClick={(e) => handleRestoreShow(e, show)}
+                            className="d-inline-flex align-items-center gap-1"
+                          >
+                            <FaUndo aria-hidden="true" /> Restore
+                          </Button>
+                          <Button
+                            variant="outline-danger"
+                            size="sm"
+                            aria-label={`Delete ${show.title}`}
+                            title={`Delete ${show.title}`}
+                            onClick={(e) => handlePermanentDeleteShow(e, show)}
+                            className="d-inline-flex align-items-center gap-1"
+                          >
+                            <FaTrash aria-hidden="true" /> Delete
+                          </Button>
+                        </div>
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </Col>
+              ))}
+            </Row>
+          )
+        ) : shows.length === 0 ? (
           <div className="text-center py-5">
             <h3 className="text-muted mb-4">No shows created yet</h3>
             <p className="text-muted mb-4">
@@ -145,14 +267,14 @@ function ShowsProducing() {
                         Created: {new Date(show.created_at).toLocaleDateString()}
                       </small>
                       <Button
-                        variant="outline-danger"
+                        variant="outline-warning"
                         size="sm"
-                        aria-label={`Delete ${show.title}`}
-                        title={`Delete ${show.title}`}
-                        onClick={(e) => handleDeleteShow(e, show)}
+                        aria-label={`Archive ${show.title}`}
+                        title={`Archive ${show.title}`}
+                        onClick={(e) => handleArchiveShow(e, show)}
                         className="d-inline-flex align-items-center gap-1"
                       >
-                        <FaTrash aria-hidden="true" />
+                        <FaArchive aria-hidden="true" />
                       </Button>
                     </div>
                   </Card.Body>

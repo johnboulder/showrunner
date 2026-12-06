@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useParams, useNavigate } from 'react-router';
 import ManageShow from '../manage-shows';
@@ -16,9 +16,12 @@ jest.mock('~/services/shows-service', () => ({
   showsService: {
     getShows: jest.fn(),
     createShow: jest.fn(),
+    updateShow: jest.fn(),
+    archiveShow: jest.fn(),
     getShowInstancesWithPerformers: jest.fn(),
     getOrgBookingHistory: jest.fn(),
     createShowInstance: jest.fn(),
+    updateShowInstance: jest.fn(),
     deleteShowInstance: jest.fn(),
     addPerformerToShowInstance: jest.fn(),
     updateShowInstancePerformer: jest.fn(),
@@ -531,5 +534,184 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await user.type(input, 'Replacement Comic{Enter}');
     expect(await screen.findByTestId('error-alert')).toHaveTextContent('Replace failed');
     expect(screen.getByText('Claire Sundbye')).toBeInTheDocument();
+  });
+
+  it('uses show.default_performer_time when adding performers and backups, and saves ShowSettingsModal', async () => {
+    const user = userEvent.setup();
+    mockShows.getShows.mockResolvedValueOnce({
+      data: [{ ...baseShow, default_performer_time: '7m', message_template: 'Hi [Date]' }],
+      error: null,
+    });
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValueOnce({
+      data: {
+        id: 'p-2',
+        userId: null,
+        stageName: 'Tony Castro',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+    mockShows.addPerformerToShowInstance.mockResolvedValue({
+      data: {
+        ...baseInstance.performers![0],
+        id: 'sip-new',
+        performer_id: 'p-2',
+        performance_time: '7m',
+      },
+      error: null,
+    });
+    mockShows.updateShow.mockResolvedValueOnce({
+      data: { ...baseShow, default_performer_time: '8m', message_template: 'Lineup [Show]' },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    await user.type(screen.getByPlaceholderText('Type performer name...'), 'Tony Castro{Enter}');
+
+    await waitFor(() => {
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ performance_time: '7m' })
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: /Show settings/i }));
+    const timeInput = screen.getByLabelText('Default Performer Time');
+    await user.clear(timeInput);
+    await user.type(timeInput, '8m');
+    fireEvent.change(screen.getByLabelText('Group Chat Message Template'), {
+      target: { value: 'Lineup [Show]' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    await waitFor(() => {
+      expect(mockShows.updateShow).toHaveBeenCalledWith('show-1', {
+        default_performer_time: '8m',
+        message_template: 'Lineup [Show]',
+      });
+    });
+  });
+
+  it('handles multi-line paste: creates missing performers, skips active duplicates, and replaces occupied slots', async () => {
+    const user = userEvent.setup();
+    mockPerformers.findOrCreatePerformerByName.mockResolvedValueOnce({
+      data: {
+        id: 'p-new',
+        userId: null,
+        stageName: 'New Comic',
+        specialties: [],
+        experienceLevel: 'beginner',
+        currency: 'USD',
+        availabilityStatus: 'available',
+        location: {},
+        socialLinks: {},
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      error: null,
+    });
+    mockShows.addPerformerToShowInstance.mockResolvedValue({
+      data: {
+        ...baseInstance.performers![0],
+        id: 'sip-pasted',
+        performer_id: 'p-new',
+        position: 1,
+      },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    // Paste into empty slot with duplicate active 'Claire Sundbye' and 'New Comic'
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    fireEvent.paste(screen.getByPlaceholderText('Type performer name...'), {
+      clipboardData: { getData: () => 'Claire Sundbye\nNew Comic' },
+    });
+
+    expect(await screen.findByTestId('paste-notice-alert')).toHaveTextContent(
+      'Skipped already-scheduled performer(s): Claire Sundbye'
+    );
+    await waitFor(() => {
+      expect(mockPerformers.findOrCreatePerformerByName).toHaveBeenCalledWith('New Comic', null);
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ performer_id: 'p-new', performance_time: '10m' })
+      );
+    });
+  });
+
+  it('supports ticket link creation, editing with validation, and archiving show', async () => {
+    const user = userEvent.setup();
+    const mockNav = jest.fn();
+    (useNavigate as jest.Mock).mockReturnValue(mockNav);
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+
+    mockShows.createShowInstance.mockResolvedValueOnce({
+      data: {
+        ...baseInstance,
+        id: 'inst-2',
+        show_date: '2026-05-01T20:00:00.000Z',
+        ticket_url: 'https://tickets.example.com/may',
+        performers: [],
+      },
+      error: null,
+    });
+    mockShows.updateShowInstance.mockResolvedValueOnce({
+      data: { ...baseInstance, ticket_url: 'https://tickets.example.com/updated' },
+      error: null,
+    });
+    mockShows.archiveShow.mockResolvedValueOnce({
+      data: { ...baseShow, is_archived: true },
+      error: null,
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    // Create instance with ticket URL
+    await user.click(screen.getByTestId('create-instance-button'));
+    await user.type(screen.getByTestId('date-input'), '2026-05-01');
+    await user.type(screen.getByTestId('time-input'), '20:00');
+    await user.type(screen.getByTestId('ticket-url-input'), 'https://tickets.example.com/may');
+    await user.click(screen.getByTestId('submit-instance-button'));
+
+    await waitFor(() => {
+      expect(mockShows.createShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ ticket_url: 'https://tickets.example.com/may' })
+      );
+    });
+
+    // Edit ticket link on inst-1 with invalid URL then valid URL
+    const addTicketButtons = screen.getAllByRole('button', { name: /Add ticket link for/i });
+    await user.click(addTicketButtons[0]);
+    const urlInput = screen.getByLabelText('Ticket URL');
+    await user.type(urlInput, 'not-a-url');
+    await user.click(screen.getByRole('button', { name: 'Save Ticket Link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/valid http/i);
+
+    await user.clear(urlInput);
+    await user.type(urlInput, 'https://tickets.example.com/updated');
+    await user.click(screen.getByRole('button', { name: 'Save Ticket Link' }));
+    await waitFor(() => {
+      expect(mockShows.updateShowInstance).toHaveBeenCalledWith('inst-1', {
+        ticket_url: 'https://tickets.example.com/updated',
+      });
+    });
+
+    // Archive show
+    await user.click(screen.getByRole('button', { name: /Archive show/i }));
+    await waitFor(() => {
+      expect(mockShows.archiveShow).toHaveBeenCalledWith('show-1');
+      expect(mockNav).toHaveBeenCalledWith('/shows/show-2/manage');
+    });
   });
 });

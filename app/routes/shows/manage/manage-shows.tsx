@@ -16,6 +16,7 @@ import { DEFAULT_PERFORMANCE_TIME } from './utils/performance-time';
 import { computePerformerStatsMap, isDroppedStatus } from './utils/performer-stats';
 import { ScheduleSheet } from './components/schedule-sheet';
 import { PerformerStatsDrawer } from './components/performer-stats-drawer';
+import { ShowSettingsModal } from './components/show-settings-modal';
 import type { PerformerTypeaheadSelection } from './components/performer-typeahead';
 
 export const meta = () => {
@@ -86,6 +87,16 @@ function ManageShow() {
   const [isCreatingShow, setIsCreatingShow] = useState(false);
   const [newShowTitle, setNewShowTitle] = useState('');
   const [newShowDescription, setNewShowDescription] = useState('');
+
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [newInstanceTicketUrl, setNewInstanceTicketUrl] = useState('');
+  const [editingTicketInstance, setEditingTicketInstance] = useState<ShowInstance | null>(null);
+  const [ticketUrlInput, setTicketUrlInput] = useState('');
+  const [ticketUrlError, setTicketUrlError] = useState<string | null>(null);
+  const [isSavingTicketUrl, setIsSavingTicketUrl] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+
+  const defaultPerformerTime = show?.default_performer_time || DEFAULT_PERFORMANCE_TIME;
 
   const statsMap = useMemo(() => computePerformerStatsMap(bookingHistory), [bookingHistory]);
 
@@ -405,7 +416,7 @@ function ManageShow() {
       booking_status: 'pending',
       payment_currency: 'USD',
       payment_status: 'unpaid',
-      performance_time: DEFAULT_PERFORMANCE_TIME,
+      performance_time: defaultPerformerTime,
       invited_at: nowIso,
       created_at: nowIso,
       updated_at: nowIso,
@@ -447,7 +458,7 @@ function ManageShow() {
           booking_status: 'pending',
           payment_currency: 'USD',
           payment_status: 'unpaid',
-          performance_time: DEFAULT_PERFORMANCE_TIME,
+          performance_time: defaultPerformerTime,
         });
         if (res.error || !res.data) {
           return { error: res.error ?? { message: 'Failed to add performer' } };
@@ -648,7 +659,7 @@ function ManageShow() {
       booking_status: 'pending',
       payment_currency: 'USD',
       payment_status: 'unpaid',
-      performance_time: DEFAULT_PERFORMANCE_TIME,
+      performance_time: defaultPerformerTime,
       invited_at: nowIso,
       created_at: nowIso,
       updated_at: nowIso,
@@ -677,7 +688,7 @@ function ManageShow() {
           booking_status: 'pending',
           payment_currency: 'USD',
           payment_status: 'unpaid',
-          performance_time: DEFAULT_PERFORMANCE_TIME,
+          performance_time: defaultPerformerTime,
         });
         if (res.error || !res.data) {
           return { error: res.error ?? { message: 'Failed to add backup' } };
@@ -799,6 +810,7 @@ function ManageShow() {
         show_id: showId,
         show_date: showDateTime,
         notes: newInstanceNotes.trim() || undefined,
+        ticket_url: newInstanceTicketUrl.trim() || undefined,
       });
 
       if (createError || !data) {
@@ -814,6 +826,7 @@ function ManageShow() {
         setNewInstanceDate('');
         setNewInstanceTime('20:00');
         setNewInstanceNotes('');
+        setNewInstanceTicketUrl('');
         setError(null);
       }
     } catch {
@@ -841,14 +854,18 @@ function ManageShow() {
     setBookingHistory((prev) => prev.filter((h) => h.show_instance_id !== instanceId));
   };
 
-  const handleDeleteShow = async () => {
+  const handleArchiveShow = async () => {
     if (!show) return;
-    if (!window.confirm(`Are you sure you want to delete "${show.title}"? This will also delete all scheduled dates and lineups.`)) {
+    if (
+      !window.confirm(
+        `Archive "${show.title}"? You can restore or permanently delete it from Archived Shows.`
+      )
+    ) {
       return;
     }
-    const { error: deleteError } = await showsService.deleteShow(show.id);
-    if (deleteError) {
-      setError(`Failed to delete show: ${deleteError.message}`);
+    const { error: archiveError } = await showsService.archiveShow(show.id);
+    if (archiveError) {
+      setError(`Failed to archive show: ${archiveError.message}`);
       return;
     }
     const remaining = allShows.filter((s) => s.id !== show.id);
@@ -857,6 +874,236 @@ function ManageShow() {
     } else {
       navigate('/shows/producing');
     }
+  };
+
+  const handleSaveSettings = async (updates: {
+    default_performer_time: string;
+    message_template: string | null;
+  }) => {
+    if (!show) return;
+    const { data, error: updateError } = await showsService.updateShow(show.id, updates);
+    if (updateError || !data) {
+      setError(updateError?.message || 'Failed to save show settings');
+      return;
+    }
+    setShow(data);
+    setAllShows((prev) => prev.map((s) => (s.id === data.id ? data : s)));
+    setShowSettingsModal(false);
+  };
+
+  const handleSaveTicketUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTicketInstance) return;
+    const trimmed = ticketUrlInput.trim();
+    if (trimmed) {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          setTicketUrlError('Enter a valid http:// or https:// URL.');
+          return;
+        }
+      } catch {
+        setTicketUrlError('Enter a valid http:// or https:// URL.');
+        return;
+      }
+    }
+
+    setTicketUrlError(null);
+    setIsSavingTicketUrl(true);
+    try {
+      const { data, error: updateError } = await showsService.updateShowInstance(
+        editingTicketInstance.id,
+        { ticket_url: trimmed || null }
+      );
+      if (updateError) {
+        setTicketUrlError(updateError.message || 'Failed to save ticket link');
+        return;
+      }
+      setInstances((prev) =>
+        prev.map((inst) =>
+          inst.id === editingTicketInstance.id
+            ? { ...inst, ticket_url: data?.ticket_url ?? (trimmed || null) }
+            : inst
+        )
+      );
+      setEditingTicketInstance(null);
+    } finally {
+      setIsSavingTicketUrl(false);
+    }
+  };
+
+  const handleMultiLinePaste = async (
+    instanceId: string,
+    existingSlot: ShowInstancePerformer | null,
+    _targetPosition: number,
+    lines: string[]
+  ) => {
+    if (existingSlot && isTempId(existingSlot.id)) return;
+
+    const currentEntries = instancePerformers[instanceId] ?? [];
+    const activeNames = new Set(
+      currentEntries
+        .filter(
+          (p) =>
+            p.performance_role !== 'backup' &&
+            !isDroppedStatus(p.booking_status) &&
+            p.id !== existingSlot?.id
+        )
+        .map((p) => (p.performer_profile?.stage_name ?? '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    const seen = new Set<string>();
+    const skippedNames: string[] = [];
+    const toAddNames: string[] = [];
+
+    for (const raw of lines) {
+      const name = raw.trim();
+      if (!name) continue;
+      const lower = name.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      if (activeNames.has(lower)) {
+        skippedNames.push(name);
+      } else {
+        toAddNames.push(name);
+      }
+    }
+
+    if (skippedNames.length > 0) {
+      setPasteNotice(`Skipped already-scheduled performer(s): ${skippedNames.join(', ')}`);
+    } else {
+      setPasteNotice(null);
+    }
+
+    if (toAddNames.length === 0) return;
+
+    const resolvedPerformers: PerformerProfile[] = [];
+    for (const name of toAddNames) {
+      const lower = name.toLowerCase();
+      const existing = performersCatalog.find(
+        (p) => (p.stageName ?? '').trim().toLowerCase() === lower
+      );
+      if (existing) {
+        resolvedPerformers.push(existing);
+      } else {
+        const created = await resolvePerformerFromSelection({ type: 'new', stageName: name });
+        if (!created) return;
+        resolvedPerformers.push(created);
+      }
+    }
+
+    const instance = instances.find((i) => i.id === instanceId);
+    const shouldResetFirst = Boolean(existingSlot && isDroppedStatus(existingSlot.booking_status));
+    const firstPerformer = existingSlot ? resolvedPerformers[0] : null;
+    const appendPerformers = existingSlot ? resolvedPerformers.slice(1) : resolvedPerformers;
+
+    const startPos = getNextAppendPosition(currentEntries, true);
+    const nowIso = new Date().toISOString();
+    const tempEntries: ShowInstancePerformer[] = appendPerformers.map((perf, idx) => ({
+      id: `temp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      show_instance_id: instanceId,
+      performer_id: perf.id,
+      position: startPos + idx,
+      performance_role: null,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      performance_time: defaultPerformerTime,
+      invited_at: nowIso,
+      created_at: nowIso,
+      updated_at: nowIso,
+      performer_profile: toPerformerProfileSummary(perf),
+    }));
+
+    const prevEntries = currentEntries;
+    const prevHistory = bookingHistory;
+
+    await applyOptimisticMutation(
+      () => {
+        setInstancePerformers((prev) => {
+          let list = prev[instanceId] ?? [];
+          if (existingSlot && firstPerformer) {
+            const nextStatus = shouldResetFirst ? ('pending' as const) : existingSlot.booking_status;
+            list = list.map((p) =>
+              p.id === existingSlot.id
+                ? {
+                    ...p,
+                    performer_id: firstPerformer.id,
+                    booking_status: nextStatus,
+                    performer_profile: toPerformerProfileSummary(firstPerformer),
+                  }
+                : p
+            );
+          }
+          return { ...prev, [instanceId]: [...list, ...tempEntries] };
+        });
+
+        setBookingHistory((prev) => {
+          let next = prev;
+          if (existingSlot && firstPerformer) {
+            const nextStatus = shouldResetFirst ? ('pending' as const) : existingSlot.booking_status;
+            next = next.map((h) =>
+              h.id === existingSlot.id
+                ? { ...h, performer_id: firstPerformer.id, booking_status: nextStatus }
+                : h
+            );
+          }
+          const addedHistory = tempEntries.map((te) => ({
+            id: te.id,
+            show_instance_id: instanceId,
+            performer_id: te.performer_id,
+            booking_status: 'pending' as const,
+            performance_role: null,
+            show_id: showId ?? '',
+            show_date: instance?.show_date ?? '',
+          }));
+          return [...next, ...addedHistory];
+        });
+      },
+      () => {
+        setInstancePerformers((prev) => ({ ...prev, [instanceId]: prevEntries }));
+        setBookingHistory(prevHistory);
+      },
+      async () => {
+        if (existingSlot && firstPerformer) {
+          const upd = await showsService.updateShowInstancePerformer(
+            existingSlot.id,
+            shouldResetFirst
+              ? { performer_id: firstPerformer.id, booking_status: 'pending' }
+              : { performer_id: firstPerformer.id }
+          );
+          if (upd.error) return { error: upd.error };
+        }
+
+        for (const te of tempEntries) {
+          const res = await showsService.addPerformerToShowInstance({
+            show_instance_id: instanceId,
+            performer_id: te.performer_id,
+            position: te.position,
+            performance_role: null,
+            booking_status: 'pending',
+            payment_currency: 'USD',
+            payment_status: 'unpaid',
+            performance_time: defaultPerformerTime,
+          });
+          if (res.error || !res.data) {
+            return { error: res.error ?? { message: 'Failed to add pasted performer' } };
+          }
+          const savedId = res.data.id;
+          setInstancePerformers((prev) => ({
+            ...prev,
+            [instanceId]: (prev[instanceId] ?? []).map((p) =>
+              p.id === te.id ? { ...res.data!, performer_profile: te.performer_profile } : p
+            ),
+          }));
+          setBookingHistory((prev) =>
+            prev.map((h) => (h.id === te.id ? { ...h, id: savedId } : h))
+          );
+        }
+        return { error: null };
+      }
+    );
   };
 
   const handleCreateShow = async (e: React.FormEvent) => {
@@ -948,6 +1195,18 @@ function ManageShow() {
           </Alert>
         )}
 
+        {pasteNotice && (
+          <Alert
+            variant="warning"
+            onClose={() => setPasteNotice(null)}
+            dismissible
+            data-testid="paste-notice-alert"
+            className="py-2 small"
+          >
+            {pasteNotice}
+          </Alert>
+        )}
+
         <ScheduleSheet
           currentShow={show}
           allShows={allShows}
@@ -959,11 +1218,19 @@ function ManageShow() {
           saveState={saveState}
           onSwitchShow={(nextShowId) => navigate(`/shows/${nextShowId}/manage`)}
           onOpenCreateShow={() => setShowCreateShowModal(true)}
-          onDeleteShow={handleDeleteShow}
+          onArchiveShow={handleArchiveShow}
+          onOpenSettings={() => setShowSettingsModal(true)}
+          onEditTicketLink={(inst) => {
+            setEditingTicketInstance(inst);
+            setTicketUrlInput(inst.ticket_url ?? '');
+            setTicketUrlError(null);
+          }}
+          onCopyError={(msg) => setError(msg)}
           onOpenCreateInstance={() => setShowCreateInstanceModal(true)}
           onDeleteInstance={handleDeleteInstance}
           onOpenStatsDrawer={() => setShowStatsDrawer(true)}
           onSelectSlotPerformer={handleSelectSlotPerformer}
+          onMultiLinePaste={handleMultiLinePaste}
           onSlotStatusChange={handleSlotStatusChange}
           onSlotTimeChange={handleSlotTimeChange}
           onRemoveSlot={handleRemoveSlot}
@@ -1018,6 +1285,16 @@ function ManageShow() {
                   value={newInstanceNotes}
                   onChange={(e) => setNewInstanceNotes(e.target.value)}
                   data-testid="notes-input"
+                />
+              </Form.Group>
+              <Form.Group className="mb-3" controlId="show-instance-ticket-url">
+                <Form.Label>Ticket Link (Optional)</Form.Label>
+                <Form.Control
+                  type="url"
+                  placeholder="https://tickets.example.com/..."
+                  value={newInstanceTicketUrl}
+                  onChange={(e) => setNewInstanceTicketUrl(e.target.value)}
+                  data-testid="ticket-url-input"
                 />
               </Form.Group>
             </Modal.Body>
@@ -1084,6 +1361,53 @@ function ManageShow() {
                 disabled={isCreatingShow || !newShowTitle.trim()}
               >
                 {isCreatingShow ? 'Creating...' : 'Create Show'}
+              </Button>
+            </Modal.Footer>
+          </Form>
+        </Modal>
+
+        <ShowSettingsModal
+          open={showSettingsModal}
+          show={show}
+          onClose={() => setShowSettingsModal(false)}
+          onSave={handleSaveSettings}
+        />
+
+        {/* Ticket Link Modal */}
+        <Modal show={Boolean(editingTicketInstance)} onHide={() => setEditingTicketInstance(null)}>
+          <Modal.Header closeButton>
+            <Modal.Title>Ticket Link</Modal.Title>
+          </Modal.Header>
+          <Form onSubmit={handleSaveTicketUrl}>
+            <Modal.Body>
+              {ticketUrlError && (
+                <Alert variant="danger" role="alert" className="py-2 small">
+                  {ticketUrlError}
+                </Alert>
+              )}
+              <Form.Group controlId="edit-ticket-url">
+                <Form.Label>Ticket URL</Form.Label>
+                <Form.Control
+                  type="text"
+                  placeholder="https://tickets.example.com/..."
+                  value={ticketUrlInput}
+                  onChange={(e) => setTicketUrlInput(e.target.value)}
+                />
+                <Form.Text className="text-muted">
+                  Leave blank to remove the ticket link for this date.
+                </Form.Text>
+              </Form.Group>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button
+                variant="secondary"
+                onClick={() => setEditingTicketInstance(null)}
+                disabled={isSavingTicketUrl}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" type="submit" disabled={isSavingTicketUrl}>
+                {isSavingTicketUrl ? 'Saving...' : 'Save Ticket Link'}
               </Button>
             </Modal.Footer>
           </Form>
