@@ -6,6 +6,11 @@ export interface Show {
   org_id: string;
   title: string;
   description?: string;
+  default_performer_time?: string | null;
+  message_template?: string | null;
+  is_archived?: boolean;
+  archived_at?: string | null;
+  archived_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -16,6 +21,7 @@ export interface ShowInstance {
   created_by: string;
   show_date: string;
   notes?: string;
+  ticket_url?: string | null;
   created_at: string;
   updated_at: string;
   performers?: ShowInstancePerformer[]; // Optional joined performers
@@ -81,23 +87,38 @@ export interface CreateShowData {
   title: string;
   description?: string;
   org_id: string;
+  default_performer_time?: string | null;
+  message_template?: string | null;
 }
+
+export type UpdateShowData = Partial<Omit<CreateShowData, 'org_id'>>;
 
 export interface CreateShowInstanceData {
   show_id: string;
   show_date: string;
   notes?: string;
+  ticket_url?: string | null;
 }
+
+export type UpdateShowInstanceData = Partial<Omit<CreateShowInstanceData, 'show_id'>>;
 
 export const showsService = {
   // Shows CRUD operations
-  async getShows(orgId?: string): Promise<{ data: Show[] | null; error: any }> {
+  async getShows(
+    orgId?: string,
+    options?: { includeArchived?: boolean; archivedOnly?: boolean }
+  ): Promise<{ data: Show[] | null; error: any }> {
     let query = supabase
       .from('shows')
       .select('*');
 
     if (orgId) {
       query = query.eq('org_id', orgId);
+    }
+    if (options?.archivedOnly) {
+      query = query.eq('is_archived', true);
+    } else if (!options?.includeArchived) {
+      query = query.eq('is_archived', false);
     }
 
     const { data, error } = await query.order('created_at', { ascending: false });
@@ -126,7 +147,7 @@ export const showsService = {
     return { data, error };
   },
 
-  async updateShow(id: string, showData: Partial<CreateShowData>): Promise<{ data: Show | null; error: any }> {
+  async updateShow(id: string, showData: UpdateShowData): Promise<{ data: Show | null; error: any }> {
     const { data, error } = await supabase
       .from('shows')
       .update({
@@ -137,6 +158,41 @@ export const showsService = {
       .select()
       .single();
 
+    return { data, error };
+  },
+
+  async archiveShow(id: string): Promise<{ data: Show | null; error: any }> {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return { data: null, error: { message: 'User not authenticated' } };
+    }
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('shows')
+      .update({
+        is_archived: true,
+        archived_at: now,
+        archived_by: user.id,
+        updated_at: now,
+      })
+      .eq('id', id)
+      .select()
+      .single();
+    return { data, error };
+  },
+
+  async unarchiveShow(id: string): Promise<{ data: Show | null; error: any }> {
+    const { data, error } = await supabase
+      .from('shows')
+      .update({
+        is_archived: false,
+        archived_at: null,
+        archived_by: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+      .single();
     return { data, error };
   },
 
@@ -181,7 +237,7 @@ export const showsService = {
     return { data, error };
   },
 
-  async updateShowInstance(id: string, instanceData: Partial<CreateShowInstanceData>): Promise<{ data: ShowInstance | null; error: any }> {
+  async updateShowInstance(id: string, instanceData: UpdateShowInstanceData): Promise<{ data: ShowInstance | null; error: any }> {
     const { data, error } = await supabase
       .from('show_instances')
       .update({

@@ -71,7 +71,7 @@ describe('ShowsService', () => {
     mockOrder.mockReturnValue({ data: [], error: null });
     mockInsert.mockReturnValue({ select: mockSelect });
     mockUpdate.mockReturnValue({ eq: mockEq });
-    mockEq.mockReturnValue({ select: mockSelect, order: mockOrder });
+    mockEq.mockReturnValue({ select: mockSelect, order: mockOrder, eq: mockEq });
     mockDelete.mockReturnValue({ eq: mockEq });
 
     // Default from mock
@@ -802,7 +802,7 @@ describe('ShowsService', () => {
         ];
 
         mockOrder.mockResolvedValueOnce({ data: mockShows, error: null });
-        mockEq.mockReturnValue({ order: mockOrder });
+        mockEq.mockReturnValue({ order: mockOrder, eq: mockEq });
         mockSelect.mockReturnValue({ eq: mockEq });
         mockFrom.mockReturnValue({ select: mockSelect });
 
@@ -816,7 +816,7 @@ describe('ShowsService', () => {
 
       it('should return empty array when org has no shows', async () => {
         mockOrder.mockResolvedValueOnce({ data: [], error: null });
-        mockEq.mockReturnValue({ order: mockOrder });
+        mockEq.mockReturnValue({ order: mockOrder, eq: mockEq });
         mockSelect.mockReturnValue({ eq: mockEq });
         mockFrom.mockReturnValue({ select: mockSelect });
 
@@ -976,6 +976,180 @@ describe('ShowsService', () => {
 
         expect(mockUpdate).toHaveBeenCalledTimes(2);
         expect(result.error).toEqual({ message: 'Update failed' });
+      });
+    });
+  });
+
+  describe('Show Settings, Ticket URL & Archival', () => {
+    describe('getShows archival filtering', () => {
+      it('defaults to filtering is_archived = false', async () => {
+        const mockShows = [createMockShow({ id: 'show-1' })];
+        mockOrder.mockResolvedValueOnce({ data: mockShows, error: null });
+
+        const result = await showsService.getShows('org-1');
+
+        expect(mockEq).toHaveBeenCalledWith('org_id', 'org-1');
+        expect(mockEq).toHaveBeenCalledWith('is_archived', false);
+        expect(result).toEqual({ data: mockShows, error: null });
+      });
+
+      it('filters is_archived = true when archivedOnly is true', async () => {
+        const mockShows = [createMockShow({ id: 'show-archived', is_archived: true })];
+        mockOrder.mockResolvedValueOnce({ data: mockShows, error: null });
+
+        const result = await showsService.getShows('org-1', { archivedOnly: true });
+
+        expect(mockEq).toHaveBeenCalledWith('org_id', 'org-1');
+        expect(mockEq).toHaveBeenCalledWith('is_archived', true);
+        expect(result).toEqual({ data: mockShows, error: null });
+      });
+
+      it('does not add an is_archived filter when includeArchived is true', async () => {
+        const mockShows = [createMockShow({ id: 'show-1' })];
+        mockOrder.mockResolvedValueOnce({ data: mockShows, error: null });
+
+        const result = await showsService.getShows('org-1', { includeArchived: true });
+
+        expect(mockEq).toHaveBeenCalledWith('org_id', 'org-1');
+        expect(mockEq).not.toHaveBeenCalledWith('is_archived', expect.anything());
+        expect(result).toEqual({ data: mockShows, error: null });
+      });
+    });
+
+    describe('archiveShow', () => {
+      it('authenticates user and updates archival fields', async () => {
+        const archivedShow = createMockShow({
+          id: 'show-1',
+          is_archived: true,
+          archived_by: 'user-456',
+        });
+        mockSingle.mockResolvedValueOnce({ data: archivedShow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.archiveShow('show-1');
+
+        expect(mockSupabase.auth.getUser).toHaveBeenCalled();
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockUpdate).toHaveBeenCalledWith({
+          is_archived: true,
+          archived_at: expect.any(String),
+          archived_by: 'user-456',
+          updated_at: expect.any(String),
+        });
+        expect(mockEq).toHaveBeenCalledWith('id', 'show-1');
+        expect(result).toEqual({ data: archivedShow, error: null });
+      });
+
+      it('returns error when user is not authenticated', async () => {
+        mockSupabase.auth.getUser.mockResolvedValueOnce({
+          data: { user: null },
+        });
+
+        const result = await showsService.archiveShow('show-1');
+
+        expect(result).toEqual({
+          data: null,
+          error: { message: 'User not authenticated' },
+        });
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('unarchiveShow', () => {
+      it('clears archival fields and returns updated show', async () => {
+        const restoredShow = createMockShow({
+          id: 'show-1',
+          is_archived: false,
+          archived_at: null,
+          archived_by: null,
+        });
+        mockSingle.mockResolvedValueOnce({ data: restoredShow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.unarchiveShow('show-1');
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockUpdate).toHaveBeenCalledWith({
+          is_archived: false,
+          archived_at: null,
+          archived_by: null,
+          updated_at: expect.any(String),
+        });
+        expect(mockEq).toHaveBeenCalledWith('id', 'show-1');
+        expect(result).toEqual({ data: restoredShow, error: null });
+      });
+    });
+
+    describe('show settings and ticket_url forwarding', () => {
+      it('updateShow forwards default_performer_time and message_template', async () => {
+        const updatedShow = createMockShow({
+          id: 'show-1',
+          default_performer_time: '7m',
+          message_template: 'Hi [Date]',
+        });
+        mockSingle.mockResolvedValueOnce({ data: updatedShow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.updateShow('show-1', {
+          default_performer_time: '7m',
+          message_template: 'Hi [Date]',
+        });
+
+        expect(mockUpdate).toHaveBeenCalledWith({
+          default_performer_time: '7m',
+          message_template: 'Hi [Date]',
+          updated_at: expect.any(String),
+        });
+        expect(result).toEqual({ data: updatedShow, error: null });
+      });
+
+      it('createShowInstance forwards ticket_url', async () => {
+        const createdInstance = createMockShowInstance({
+          id: 'inst-1',
+          ticket_url: 'https://tickets.example.com/show-1',
+        });
+        mockSingle.mockResolvedValueOnce({ data: createdInstance, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShowInstance({
+          show_id: 'show-123',
+          show_date: '2026-12-10T20:00:00Z',
+          ticket_url: 'https://tickets.example.com/show-1',
+        });
+
+        expect(mockInsert).toHaveBeenCalledWith([
+          {
+            show_id: 'show-123',
+            show_date: '2026-12-10T20:00:00Z',
+            ticket_url: 'https://tickets.example.com/show-1',
+            created_by: 'user-456',
+          },
+        ]);
+        expect(result).toEqual({ data: createdInstance, error: null });
+      });
+
+      it('updateShowInstance forwards ticket_url', async () => {
+        const updatedInstance = createMockShowInstance({
+          id: 'inst-1',
+          ticket_url: 'https://tickets.example.com/updated',
+        });
+        mockSingle.mockResolvedValueOnce({ data: updatedInstance, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.updateShowInstance('inst-1', {
+          ticket_url: 'https://tickets.example.com/updated',
+        });
+
+        expect(mockUpdate).toHaveBeenCalledWith({
+          ticket_url: 'https://tickets.example.com/updated',
+          updated_at: expect.any(String),
+        });
+        expect(mockEq).toHaveBeenCalledWith('id', 'inst-1');
+        expect(result).toEqual({ data: updatedInstance, error: null });
       });
     });
   });
