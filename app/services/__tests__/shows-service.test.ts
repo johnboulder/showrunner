@@ -13,7 +13,7 @@ jest.mock('../../config/supabase', () => ({
   get supabase() { return mockSupabase; }
 }));
 
-import { showsService, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../shows-service';
+import { showsService, getShowPermissions, type Show, type ShowInstance, type CreateShowData, type CreateShowInstanceData } from '../shows-service';
 
 // Test data factories
 const createMockShow = (overrides: Partial<Show> = {}): Show => ({
@@ -1150,6 +1150,126 @@ describe('ShowsService', () => {
         });
         expect(mockEq).toHaveBeenCalledWith('id', 'inst-1');
         expect(result).toEqual({ data: updatedInstance, error: null });
+      });
+    });
+
+    describe('Show Sharing, Permissions & Duplicate Instance', () => {
+      it('getShowPermissions returns expected capabilities per role', () => {
+        expect(getShowPermissions('owner')).toEqual({
+          canView: true,
+          canManageLineup: true,
+          canManageDates: true,
+          canEditSettings: true,
+          canArchiveOrDelete: true,
+          canManageShares: true,
+        });
+        expect(getShowPermissions('admin')).toEqual(getShowPermissions('owner'));
+        expect(getShowPermissions('editor')).toEqual({
+          canView: true,
+          canManageLineup: true,
+          canManageDates: true,
+          canEditSettings: true,
+          canArchiveOrDelete: false,
+          canManageShares: false,
+        });
+        expect(getShowPermissions('viewer')).toEqual({
+          canView: true,
+          canManageLineup: false,
+          canManageDates: false,
+          canEditSettings: false,
+          canArchiveOrDelete: false,
+          canManageShares: false,
+        });
+        expect(getShowPermissions(null)).toEqual({
+          canView: false,
+          canManageLineup: false,
+          canManageDates: false,
+          canEditSettings: false,
+          canArchiveOrDelete: false,
+          canManageShares: false,
+        });
+      });
+
+      it('calls RPCs for getShareableOrgUsers, getShowShares, and shareShowByEmail', async () => {
+        (mockSupabase as any).rpc = jest.fn()
+          .mockResolvedValueOnce({ data: [{ user_id: 'u-2', email: 'b@x.com', org_role: 'member' }], error: null })
+          .mockResolvedValueOnce({ data: [{ id: 'sh-1', show_id: 's-1', user_id: 'u-2', email: 'b@x.com', role: 'editor', created_at: '2026-01-01' }], error: null })
+          .mockResolvedValueOnce({ data: [{ id: 'sh-1', show_id: 's-1', user_id: 'u-2', email: 'b@x.com', role: 'admin', created_at: '2026-01-01' }], error: null });
+
+        const usersRes = await showsService.getShareableOrgUsers('org-1');
+        expect((mockSupabase as any).rpc).toHaveBeenCalledWith('get_shareable_org_users', { target_org_id: 'org-1' });
+        expect(usersRes.data).toHaveLength(1);
+
+        const sharesRes = await showsService.getShowShares('s-1');
+        expect((mockSupabase as any).rpc).toHaveBeenCalledWith('get_show_shares_with_users', { target_show_id: 's-1' });
+        expect(sharesRes.data).toHaveLength(1);
+
+        const shareRes = await showsService.shareShowByEmail('s-1', 'b@x.com', 'admin');
+        expect((mockSupabase as any).rpc).toHaveBeenCalledWith('share_show_by_email', {
+          target_show_id: 's-1',
+          target_email: 'b@x.com',
+          target_role: 'admin',
+        });
+        expect(shareRes.data?.role).toBe('admin');
+      });
+
+      it('updates and removes show shares', async () => {
+        mockSingle.mockResolvedValueOnce({ data: { id: 'sh-1', role: 'viewer' }, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+
+        const updRes = await showsService.updateShowShareRole('sh-1', 'viewer');
+        expect(mockFrom).toHaveBeenCalledWith('show_shares');
+        expect(updRes.data?.role).toBe('viewer');
+
+        mockEq.mockResolvedValueOnce({ error: null });
+        mockDelete.mockReturnValue({ eq: mockEq });
+        const delRes = await showsService.removeShowShare('sh-1');
+        expect(delRes.error).toBeNull();
+      });
+
+      it('duplicateShowInstance copies non-dropped performers with pending status', async () => {
+        const source = {
+          id: 'inst-src',
+          show_id: 'show-1',
+          created_by: 'user-456',
+          show_date: '2026-12-10T20:00:00Z',
+          notes: 'Original notes',
+          ticket_url: 'https://tickets.example.com',
+          performers: [
+            { id: 'p-a', performer_id: 'perf-1', position: 0, performance_role: null, booking_status: 'confirmed', payment_currency: 'USD', performance_time: '7m' },
+            { id: 'p-b', performer_id: 'perf-2', position: 1, performance_role: null, booking_status: 'dropped', payment_currency: 'USD', performance_time: '10m' },
+          ],
+        };
+        const createdInst = createMockShowInstance({ id: 'inst-dup', show_id: 'show-1', show_date: '2026-12-17T20:00:00Z' });
+
+        mockSingle
+          .mockResolvedValueOnce({ data: source, error: null })
+          .mockResolvedValueOnce({ data: createdInst, error: null });
+        mockEq.mockReturnValue({ select: mockSelect, single: mockSingle });
+        mockSelect.mockReturnValue({ eq: mockEq, single: mockSingle });
+        mockInsert
+          .mockReturnValueOnce({ select: mockSelect })
+          .mockResolvedValueOnce({ error: null });
+        mockOrder.mockResolvedValueOnce({ data: [{ ...createdInst, performers: [{ id: 'new-sip', performer_id: 'perf-1', position: 0, booking_status: 'pending' }] }], error: null });
+        mockEq.mockReturnValueOnce({ single: mockSingle }).mockReturnValueOnce({ order: mockOrder });
+
+        const res = await showsService.duplicateShowInstance('inst-src', '2026-12-17T20:00:00Z');
+        expect(res.error).toBeNull();
+        expect(res.data?.id).toBe('inst-dup');
+        expect(mockInsert).toHaveBeenNthCalledWith(
+          2,
+          [
+            expect.objectContaining({
+              show_instance_id: 'inst-dup',
+              performer_id: 'perf-1',
+              booking_status: 'pending',
+              payment_status: 'unpaid',
+              performance_time: '7m',
+            }),
+          ]
+        );
       });
     });
   });

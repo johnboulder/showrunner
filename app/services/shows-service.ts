@@ -1,5 +1,72 @@
 import { supabase } from '../config/supabase';
 
+export type ShowRole = 'owner' | 'admin' | 'editor' | 'viewer';
+
+export interface ShowShare {
+  id: string;
+  show_id: string;
+  user_id: string;
+  email: string;
+  role: 'admin' | 'editor' | 'viewer';
+  created_at: string;
+}
+
+export interface ShareableUser {
+  user_id: string;
+  email: string;
+  org_role: string;
+}
+
+export interface ShowPermissions {
+  canView: boolean;
+  canManageLineup: boolean;
+  canManageDates: boolean;
+  canEditSettings: boolean;
+  canArchiveOrDelete: boolean;
+  canManageShares: boolean;
+}
+
+export function getShowPermissions(role: ShowRole | null): ShowPermissions {
+  if (role === 'owner' || role === 'admin') {
+    return {
+      canView: true,
+      canManageLineup: true,
+      canManageDates: true,
+      canEditSettings: true,
+      canArchiveOrDelete: true,
+      canManageShares: true,
+    };
+  }
+  if (role === 'editor') {
+    return {
+      canView: true,
+      canManageLineup: true,
+      canManageDates: true,
+      canEditSettings: true,
+      canArchiveOrDelete: false,
+      canManageShares: false,
+    };
+  }
+  if (role === 'viewer') {
+    return {
+      canView: true,
+      canManageLineup: false,
+      canManageDates: false,
+      canEditSettings: false,
+      canArchiveOrDelete: false,
+      canManageShares: false,
+    };
+  }
+  return {
+    canView: false,
+    canManageLineup: false,
+    canManageDates: false,
+    canEditSettings: false,
+    canArchiveOrDelete: false,
+    canManageShares: false,
+  };
+}
+
 export interface Show {
   id: string;
   created_by: string;
@@ -8,6 +75,7 @@ export interface Show {
   description?: string;
   default_performer_time?: string | null;
   message_template?: string | null;
+  booking_message_template?: string | null;
   is_archived?: boolean;
   archived_at?: string | null;
   archived_by?: string | null;
@@ -89,6 +157,7 @@ export interface CreateShowData {
   org_id: string;
   default_performer_time?: string | null;
   message_template?: string | null;
+  booking_message_template?: string | null;
 }
 
 export type UpdateShowData = Partial<Omit<CreateShowData, 'org_id'>>;
@@ -122,7 +191,43 @@ export const showsService = {
     }
 
     const { data, error } = await query.order('created_at', { ascending: false });
-    
+    if (error || !orgId) {
+      return { data, error };
+    }
+
+    // Merge shows shared with the current user across orgs
+    try {
+      const authRes = await supabase.auth.getUser();
+      const user = authRes?.data?.user;
+      if (user) {
+        const sharesRes = await supabase
+          .from('show_shares')
+          .select('show_id')
+          .eq('user_id', user.id);
+        const sharedIds = (sharesRes?.data ?? []).map((s: any) => s.show_id).filter(Boolean);
+        if (sharedIds.length > 0) {
+          let sharedQuery = supabase.from('shows').select('*').in('id', sharedIds);
+          if (options?.archivedOnly) {
+            sharedQuery = sharedQuery.eq('is_archived', true);
+          } else if (!options?.includeArchived) {
+            sharedQuery = sharedQuery.eq('is_archived', false);
+          }
+          const { data: sharedShows } = await sharedQuery;
+          if (sharedShows && sharedShows.length > 0) {
+            const byId = new Map<string, Show>();
+            for (const s of data ?? []) byId.set(s.id, s);
+            for (const s of sharedShows) byId.set(s.id, s);
+            const merged = Array.from(byId.values()).sort(
+              (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+            );
+            return { data: merged, error: null };
+          }
+        }
+      }
+    } catch {
+      // Gracefully fall back to org-scoped shows
+    }
+
     return { data, error };
   },
 
@@ -428,6 +533,116 @@ export const showsService = {
     );
     const failed = results.find((r) => r.error);
     return { error: failed?.error ?? null };
-  }
+  },
+
+  async getShareableOrgUsers(orgId: string): Promise<{ data: ShareableUser[] | null; error: any }> {
+    const { data, error } = await supabase.rpc('get_shareable_org_users', {
+      target_org_id: orgId,
+    });
+    return { data: data as ShareableUser[] | null, error };
+  },
+
+  async getShowShares(showId: string): Promise<{ data: ShowShare[] | null; error: any }> {
+    const { data, error } = await supabase.rpc('get_show_shares_with_users', {
+      target_show_id: showId,
+    });
+    return { data: data as ShowShare[] | null, error };
+  },
+
+  async shareShowByEmail(
+    showId: string,
+    email: string,
+    role: 'admin' | 'editor' | 'viewer'
+  ): Promise<{ data: ShowShare | null; error: any }> {
+    const { data, error } = await supabase.rpc('share_show_by_email', {
+      target_show_id: showId,
+      target_email: email,
+      target_role: role,
+    });
+    if (error) {
+      return { data: null, error };
+    }
+    const row = Array.isArray(data) ? data[0] ?? null : data;
+    return { data: row as ShowShare | null, error: null };
+  },
+
+  async updateShowShareRole(
+    shareId: string,
+    role: 'admin' | 'editor' | 'viewer'
+  ): Promise<{ data: any; error: any }> {
+    const { data, error } = await supabase
+      .from('show_shares')
+      .update({ role, updated_at: new Date().toISOString() })
+      .eq('id', shareId)
+      .select()
+      .single();
+    return { data, error };
+  },
+
+  async removeShowShare(shareId: string): Promise<{ error: any }> {
+    const { error } = await supabase.from('show_shares').delete().eq('id', shareId);
+    return { error };
+  },
+
+  async duplicateShowInstance(
+    sourceInstanceId: string,
+    newShowDateIso: string
+  ): Promise<{ data: ShowInstance | null; error: any }> {
+    const { data: source, error: fetchError } = await supabase
+      .from('show_instances')
+      .select('*, performers:show_instance_performers(*)')
+      .eq('id', sourceInstanceId)
+      .single();
+
+    if (fetchError || !source) {
+      return { data: null, error: fetchError ?? { message: 'Source show date not found' } };
+    }
+
+    const { data: created, error: createError } = await this.createShowInstance({
+      show_id: source.show_id,
+      show_date: newShowDateIso,
+      notes: source.notes ?? undefined,
+      ticket_url: null,
+    });
+
+    if (createError || !created) {
+      return { data: null, error: createError ?? { message: 'Failed to create duplicated show date' } };
+    }
+
+    const sourcePerformers: ShowInstancePerformer[] = (source.performers ?? [])
+      .filter((p: ShowInstancePerformer) => p.booking_status !== 'dropped')
+      .sort((a: ShowInstancePerformer, b: ShowInstancePerformer) => a.position - b.position);
+
+    if (sourcePerformers.length > 0) {
+      const insertRows = sourcePerformers.map((p) => ({
+        show_instance_id: created.id,
+        performer_id: p.performer_id,
+        position: p.position,
+        performance_role: p.performance_role ?? null,
+        booking_status: 'pending' as const,
+        payment_currency: p.payment_currency || 'USD',
+        payment_status: 'unpaid' as const,
+        performance_time: p.performance_time,
+        set_duration_minutes: p.set_duration_minutes,
+        notes: p.notes,
+      }));
+      const { error: perfError } = await supabase
+        .from('show_instance_performers')
+        .insert(insertRows);
+      if (perfError) {
+        return { data: null, error: perfError };
+      }
+    }
+
+    const { data: hydrated, error: hydrateError } = await this.getShowInstancesWithPerformers(
+      source.show_id
+    );
+    if (!hydrateError && hydrated) {
+      const found = hydrated.find((inst) => inst.id === created.id);
+      if (found) return { data: found, error: null };
+    }
+
+    return { data: { ...created, performers: [] }, error: null };
+  },
 };
 

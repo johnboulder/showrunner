@@ -214,33 +214,68 @@ class PerformerService {
     }
   }
 
+  private mapRowToPerformerProfile(data: any): PerformerProfile {
+    return {
+      id: data.id,
+      userId: data.user_id,
+      stageName: data.stage_name,
+      bio: data.bio,
+      specialties: data.specialties || [],
+      experienceLevel: data.experience_level,
+      hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
+      currency: data.currency,
+      availabilityStatus: data.availability_status,
+      profileImageUrl: data.profile_image_url,
+      contactPhone: data.contact_phone,
+      contactEmail: data.contact_email,
+      location: {
+        city: data.location_city,
+        state: data.location_state,
+        country: data.location_country,
+      },
+      socialLinks: data.social_links || {},
+      createdAt: new Date(data.created_at),
+      updatedAt: new Date(data.updated_at),
+    };
+  }
+
+  private buildPerformerUpdateData(
+    updates: Partial<CreatePerformerProfile> & {
+      availabilityStatus?: 'available' | 'busy' | 'unavailable';
+      profileImageUrl?: string;
+    }
+  ): Record<string, any> {
+    const updateData: Record<string, any> = {};
+
+    if (updates.stageName !== undefined) updateData.stage_name = updates.stageName;
+    if (updates.bio !== undefined) updateData.bio = updates.bio;
+    if (updates.specialties !== undefined) updateData.specialties = updates.specialties;
+    if (updates.experienceLevel !== undefined) updateData.experience_level = updates.experienceLevel;
+    if (updates.hourlyRate !== undefined) updateData.hourly_rate = updates.hourlyRate;
+    if (updates.currency !== undefined) updateData.currency = updates.currency;
+    if (updates.contactPhone !== undefined) updateData.contact_phone = updates.contactPhone;
+    if (updates.contactEmail !== undefined) updateData.contact_email = updates.contactEmail;
+    if (updates.availabilityStatus !== undefined) updateData.availability_status = updates.availabilityStatus;
+    if (updates.profileImageUrl !== undefined) updateData.profile_image_url = updates.profileImageUrl;
+
+    if (updates.location) {
+      if (updates.location.city !== undefined) updateData.location_city = updates.location.city;
+      if (updates.location.state !== undefined) updateData.location_state = updates.location.state;
+      if (updates.location.country !== undefined) updateData.location_country = updates.location.country;
+    }
+
+    if (updates.socialLinks) {
+      updateData.social_links = updates.socialLinks;
+    }
+
+    updateData.updated_at = new Date().toISOString();
+    return updateData;
+  }
+
   // Update performer profile
   async updatePerformerProfile(userId: string, updates: Partial<CreatePerformerProfile> & { availabilityStatus?: 'available' | 'busy' | 'unavailable'; profileImageUrl?: string }): Promise<{ data: PerformerProfile | null; error: any }> {
     try {
-      const updateData: any = {};
-      
-      if (updates.stageName !== undefined) updateData.stage_name = updates.stageName;
-      if (updates.bio !== undefined) updateData.bio = updates.bio;
-      if (updates.specialties !== undefined) updateData.specialties = updates.specialties;
-      if (updates.experienceLevel !== undefined) updateData.experience_level = updates.experienceLevel;
-      if (updates.hourlyRate !== undefined) updateData.hourly_rate = updates.hourlyRate;
-      if (updates.currency !== undefined) updateData.currency = updates.currency;
-      if (updates.contactPhone !== undefined) updateData.contact_phone = updates.contactPhone;
-      if (updates.contactEmail !== undefined) updateData.contact_email = updates.contactEmail;
-      if (updates.availabilityStatus !== undefined) updateData.availability_status = updates.availabilityStatus;
-      if (updates.profileImageUrl !== undefined) updateData.profile_image_url = updates.profileImageUrl;
-      
-      if (updates.location) {
-        if (updates.location.city !== undefined) updateData.location_city = updates.location.city;
-        if (updates.location.state !== undefined) updateData.location_state = updates.location.state;
-        if (updates.location.country !== undefined) updateData.location_country = updates.location.country;
-      }
-      
-      if (updates.socialLinks) {
-        updateData.social_links = updates.socialLinks;
-      }
-
-      updateData.updated_at = new Date().toISOString();
+      const updateData = this.buildPerformerUpdateData(updates);
 
       const { data, error } = await this.supabaseClient
         .from('performer_profiles')
@@ -253,33 +288,47 @@ class PerformerService {
         return { data: null, error };
       }
 
-      // Transform back to interface format
-      const updatedProfile: PerformerProfile = {
-        id: data.id,
-        userId: data.user_id,
-        stageName: data.stage_name,
-        bio: data.bio,
-        specialties: data.specialties || [],
-        experienceLevel: data.experience_level,
-        hourlyRate: data.hourly_rate ? parseFloat(data.hourly_rate) : undefined,
-        currency: data.currency,
-        availabilityStatus: data.availability_status,
-        profileImageUrl: data.profile_image_url,
-        contactPhone: data.contact_phone,
-        contactEmail: data.contact_email,
-        location: {
-          city: data.location_city,
-          state: data.location_state,
-          country: data.location_country,
-        },
-        socialLinks: data.social_links || {},
-        createdAt: new Date(data.created_at),
-        updatedAt: new Date(data.updated_at),
-      };
-
-      return { data: updatedProfile, error: null };
+      return { data: this.mapRowToPerformerProfile(data), error: null };
     } catch (err) {
       return { data: null, error: err };
+    }
+  }
+
+  async updatePerformerById(
+    id: string,
+    updates: Partial<CreatePerformerProfile> & {
+      availabilityStatus?: 'available' | 'busy' | 'unavailable';
+      profileImageUrl?: string;
+    }
+  ): Promise<{ data: PerformerProfile | null; error: any }> {
+    try {
+      const updateData = this.buildPerformerUpdateData(updates);
+      const { data, error } = await this.supabaseClient
+        .from('performer_profiles')
+        .update(updateData)
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (error) {
+        return { data: null, error };
+      }
+
+      return { data: this.mapRowToPerformerProfile(data), error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
+  }
+
+  async deletePerformerById(id: string): Promise<{ error: any }> {
+    try {
+      const { error } = await this.supabaseClient
+        .from('performer_profiles')
+        .delete()
+        .eq('id', id);
+      return { error: error ?? null };
+    } catch (err) {
+      return { error: err };
     }
   }
 

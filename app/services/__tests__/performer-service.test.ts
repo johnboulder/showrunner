@@ -1029,4 +1029,35 @@ describe('performerService', () => {
       expect(builder.insert).toHaveBeenCalledWith(expect.objectContaining({ user_id: null }));
     });
   });
+
+  describe('updatePerformerById and deletePerformerById', () => {
+    it('updatePerformerById updates performer by id and returns mapped PerformerProfile', async () => {
+      const updated = mkDbRow({ id: 'pf-1', stage_name: 'Renamed Comic', bio: 'Updated bio' });
+      builder.update.mockReturnValue(builder);
+      builder.eq.mockReturnValue(builder);
+      builder.select.mockReturnValue(builder);
+      builder.single.mockResolvedValueOnce({ data: updated, error: null });
+
+      const { data, error } = await service.updatePerformerById('pf-1', {
+        stageName: 'Renamed Comic',
+        bio: 'Updated bio',
+      });
+
+      expect(error).toBeNull();
+      expect(builder.eq).toHaveBeenCalledWith('id', 'pf-1');
+      expect(data?.stageName).toBe('Renamed Comic');
+      expect(data?.bio).toBe('Updated bio');
+    });
+
+    it('deletePerformerById deletes performer by id', async () => {
+      builder.delete.mockReturnValue(builder);
+      builder.eq.mockResolvedValueOnce({ error: null });
+
+      const { error } = await service.deletePerformerById('pf-1');
+
+      expect(error).toBeNull();
+      expect(builder.delete).toHaveBeenCalled();
+      expect(builder.eq).toHaveBeenCalledWith('id', 'pf-1');
+    });
+  });
 });
