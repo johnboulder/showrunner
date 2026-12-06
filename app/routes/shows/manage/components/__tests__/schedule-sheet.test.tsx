@@ -159,12 +159,14 @@ describe('ScheduleSheet', () => {
     expect(within(summaryRow).getAllByRole('cell')[1]).toHaveTextContent('3 active (1 drop) · 35m');
   });
 
-  it('reorders slots via drag-and-drop within the same show column only', () => {
+  it('reorders slots via drag-and-drop within the same show column and moves across columns', () => {
     const onReorderSlots = jest.fn();
-    render(<ScheduleSheet {...buildProps({ onReorderSlots })} />);
+    const onMoveSlotBetweenInstances = jest.fn();
+    render(<ScheduleSheet {...buildProps({ onReorderSlots, onMoveSlotBetweenInstances })} />);
 
     const janRow0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[0];
     const janRow2 = within(screen.getByTestId('schedule-slot-row-2')).getAllByTestId('lineup-slot-cell-2')[0];
+    const janEmptyRow4 = within(screen.getByTestId('schedule-slot-row-4')).getAllByTestId('lineup-slot-cell-4')[0];
     const febRow0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[1];
 
     const dataTransfer = {
@@ -174,10 +176,11 @@ describe('ScheduleSheet', () => {
       getData: jest.fn(),
     };
 
-    // Drag across columns (Jan -> Feb) should be ignored
+    // Drag across columns (Jan row 0 -> Feb row 0)
     fireEvent.dragStart(janRow0, { dataTransfer });
     fireEvent.dragOver(febRow0, { dataTransfer });
     fireEvent.drop(febRow0, { dataTransfer });
+    expect(onMoveSlotBetweenInstances).toHaveBeenCalledWith('inst-jan', 's1', 'inst-feb', 0);
     expect(onReorderSlots).not.toHaveBeenCalled();
 
     // Drag within Jan (index 0 -> index 2)
@@ -185,6 +188,13 @@ describe('ScheduleSheet', () => {
     fireEvent.dragOver(janRow2, { dataTransfer });
     fireEvent.drop(janRow2, { dataTransfer });
     expect(onReorderSlots).toHaveBeenCalledWith('inst-jan', ['s2', 's3', 's1', 's4']);
+
+    // Drag within Jan (index 0 -> empty trailing row 4) moves to end
+    onReorderSlots.mockClear();
+    fireEvent.dragStart(janRow0, { dataTransfer });
+    fireEvent.dragOver(janEmptyRow4, { dataTransfer });
+    fireEvent.drop(janEmptyRow4, { dataTransfer });
+    expect(onReorderSlots).toHaveBeenCalledWith('inst-jan', ['s2', 's3', 's4', 's1']);
   });
 
   it('renders collapsible Backups section with promote and remove actions', async () => {
@@ -401,9 +411,12 @@ describe('ScheduleSheet', () => {
     await user.click(dupButtons[0]);
     expect(onDuplicateInstance).toHaveBeenCalledWith('inst-jan');
 
-    // Copy booking message from cell
-    await user.click(screen.getAllByRole('button', { name: 'Copy booking message for Claire Sundbye' })[0]);
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Claire Sundbye'));
+    // Copy booking message from column header
+    const copyBookingButtons = screen.getAllByRole('button', { name: /Copy booking message for/i });
+    await user.click(copyBookingButtons[0]);
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('Hey! Are you interested in doing 2026 Show Schedule on')
+    );
 
     // Inline date edit
     rerender(
@@ -419,5 +432,81 @@ describe('ScheduleSheet', () => {
     await user.clear(editDateInput);
     await user.type(editDateInput, '12/25/2026{Enter}');
     expect(onUpdateInstanceDate).toHaveBeenCalledWith('inst-jan', expect.any(String));
+  });
+
+  it('copies group chat message with address & call time, allows viewer to copy booking message, and supports To Book drawer DnD', async () => {
+    const user = userEvent.setup();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const onDropToBookPerformer = jest.fn();
+    const toBookItem = {
+      id: 'tb-1',
+      show_id: 'show-1',
+      performer_id: 'p3',
+      position: 0,
+      created_at: '2026-01-01T00:00:00Z',
+      performer_profile: {
+        id: 'p3',
+        stage_name: 'Dane Arden',
+        specialties: [],
+      },
+    };
+
+    const { rerender } = render(
+      <ScheduleSheet
+        {...buildProps({
+          currentShow: {
+            ...show1,
+            address: '123 Comedy Club',
+            call_time_offset_minutes: 30,
+          },
+          toBookPerformers: [toBookItem],
+          onDropToBookPerformer,
+        })}
+      />
+    );
+
+    // Group chat message includes address and call time
+    const groupButtons = screen.getAllByRole('button', { name: /Copy group chat message for/i });
+    await user.click(groupButtons[0]);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Where: 123 Comedy Club'));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Call time is'));
+
+    // Open To Book drawer and drag onto Feb column
+    await user.click(screen.getByRole('button', { name: /To Book \(1\)/i }));
+    const drawerCard = screen.getByTestId('to-book-card-tb-1');
+    const febEmptyRow1 = within(screen.getByTestId('schedule-slot-row-1')).getAllByTestId('lineup-slot-cell-1')[1];
+
+    const dataTransfer = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: jest.fn(),
+      getData: jest.fn(),
+    };
+
+    fireEvent.dragStart(drawerCard, { dataTransfer });
+    fireEvent.dragOver(febEmptyRow1, { dataTransfer });
+    fireEvent.drop(febEmptyRow1, { dataTransfer });
+    expect(onDropToBookPerformer).toHaveBeenCalledWith(toBookItem, 'inst-feb', 1);
+
+    // Viewer can still click per-date booking message copy button
+    rerender(
+      <ScheduleSheet
+        {...buildProps({
+          permissions: getShowPermissions('viewer'),
+        })}
+      />
+    );
+    writeText.mockClear();
+    const viewerBookingButtons = screen.getAllByRole('button', { name: /Copy booking message for/i });
+    expect(viewerBookingButtons[0]).toBeEnabled();
+    await user.click(viewerBookingButtons[0]);
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('Hey! Are you interested in doing 2026 Show Schedule on')
+    );
   });
 });

@@ -18,6 +18,8 @@ import {
   FaCheck,
   FaCopy,
   FaShareAlt,
+  FaPaperPlane,
+  FaListUl,
 } from 'react-icons/fa';
 import {
   getShowPermissions,
@@ -25,6 +27,7 @@ import {
   type ShowInstance,
   type ShowInstancePerformer,
   type ShowPermissions,
+  type ShowToBookPerformer,
 } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerContactSummary } from '~/services/contact-log-service';
@@ -37,6 +40,7 @@ import {
 import { renderGroupChatMessage, renderBookingMessage } from '../utils/message-template';
 import { parseInlineShowDate } from '../utils/date-parser';
 import { LineupSlotCell } from './lineup-slot-cell';
+import { ToBookDrawer } from './to-book-drawer';
 import {
   PerformerTypeahead,
   type PerformerTypeaheadSelection,
@@ -91,13 +95,33 @@ export interface ScheduleSheetProps {
   onAddBackup: (instanceId: string, selection: PerformerTypeaheadSelection) => void;
   onPromoteBackup: (instanceId: string, backupSlotId: string) => void;
   onLogConfirmationContact: (instanceId: string, performerId: string) => void;
+  toBookPerformers?: ShowToBookPerformer[];
+  onAddToBookPerformer?: (selection: PerformerTypeaheadSelection) => void;
+  onRemoveToBookPerformer?: (id: string) => void;
+  onMoveSlotBetweenInstances?: (
+    sourceInstanceId: string,
+    sourceSlotId: string,
+    targetInstanceId: string,
+    targetPosition: number
+  ) => void;
+  onDropToBookPerformer?: (
+    item: ShowToBookPerformer,
+    targetInstanceId: string,
+    targetPosition: number
+  ) => void;
 }
 
-interface DragState {
-  instanceId: string;
-  slotId: string;
-  visibleIndex: number;
-}
+type DragPayload =
+  | {
+      kind: 'slot';
+      instanceId: string;
+      slotId: string;
+      visibleIndex: number;
+    }
+  | {
+      kind: 'to-book';
+      item: ShowToBookPerformer;
+    };
 
 function formatInstanceHeader(showDate: string) {
   const date = new Date(showDate);
@@ -146,15 +170,22 @@ export function ScheduleSheet({
   onAddBackup,
   onPromoteBackup,
   onLogConfirmationContact,
+  toBookPerformers = [],
+  onAddToBookPerformer,
+  onRemoveToBookPerformer,
+  onMoveSlotBetweenInstances,
+  onDropToBookPerformer,
 }: ScheduleSheetProps) {
   const permissions = permissionsProp ?? getShowPermissions('owner');
   const [showDroppedInline, setShowDroppedInline] = useState(true);
   const [backupsExpanded, setBackupsExpanded] = useState(true);
   const [addingBackupFor, setAddingBackupFor] = useState<string | null>(null);
-  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [dragState, setDragState] = useState<DragPayload | null>(null);
   const [dragOver, setDragOver] = useState<{ instanceId: string; visibleIndex: number } | null>(null);
   const [copiedMessageFor, setCopiedMessageFor] = useState<string | null>(null);
+  const [copiedBookingFor, setCopiedBookingFor] = useState<string | null>(null);
   const [copiedTicketFor, setCopiedTicketFor] = useState<string | null>(null);
+  const [toBookOpen, setToBookOpen] = useState(false);
 
   const [newDateText, setNewDateText] = useState('');
   const [newDateError, setNewDateError] = useState<string | null>(null);
@@ -444,6 +475,15 @@ export function ScheduleSheet({
 
           <Button
             size="sm"
+            variant={toBookOpen ? 'light' : 'outline-light'}
+            onClick={() => setToBookOpen((prev) => !prev)}
+            className="d-inline-flex align-items-center gap-1"
+          >
+            <FaListUl aria-hidden="true" /> To Book ({toBookPerformers.length})
+          </Button>
+
+          <Button
+            size="sm"
             variant="outline-light"
             onClick={onOpenStatsDrawer}
             className="d-inline-flex align-items-center gap-1"
@@ -465,8 +505,29 @@ export function ScheduleSheet({
         </div>
       </div>
 
+      <div className="schedule-sheet-body">
+        <ToBookDrawer
+          open={toBookOpen}
+          onToggle={() => setToBookOpen((prev) => !prev)}
+          items={toBookPerformers}
+          performersCatalog={performersCatalog}
+          statsMap={statsMap}
+          readOnly={!permissions.canManageLineup}
+          onAddPerformer={(selection) => onAddToBookPerformer?.(selection)}
+          onRemoveItem={(id) => onRemoveToBookPerformer?.(id)}
+          onDragStartItem={(item, e) => {
+            setDragState({ kind: 'to-book', item });
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', item.id);
+          }}
+          onDragEndItem={() => {
+            setDragState(null);
+            setDragOver(null);
+          }}
+        />
+
       {instances.length === 0 ? (
-        <div className="text-center py-5 px-3">
+        <div className="text-center py-5 px-3 flex-grow-1">
           <h4 className="text-muted mb-2">No show dates scheduled yet</h4>
           <p className="text-muted small mb-3">
             Add your first show date to start building your side-by-side lineup spreadsheet.
@@ -566,6 +627,8 @@ export function ScheduleSheet({
                                 const msg = renderGroupChatMessage(currentShow.message_template, {
                                   showTitle: currentShow.title,
                                   showDateIso: instance.show_date,
+                                  address: currentShow.address,
+                                  callTimeOffsetMinutes: currentShow.call_time_offset_minutes,
                                   ticketUrl: instance.ticket_url,
                                 });
                                 void copyToClipboard(msg, () => {
@@ -580,6 +643,34 @@ export function ScheduleSheet({
                                 <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
                               ) : (
                                 <FaCommentDots aria-hidden="true" style={{ fontSize: '12px' }} />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-link btn-sm text-secondary p-0"
+                              title="Copy booking message"
+                              aria-label={`Copy booking message for ${dateText}`}
+                              onClick={() => {
+                                const msg = renderBookingMessage(currentShow.booking_message_template, {
+                                  showTitle: currentShow.title,
+                                  showDateIso: instance.show_date,
+                                  address: currentShow.address,
+                                  callTimeOffsetMinutes: currentShow.call_time_offset_minutes,
+                                  ticketUrl: instance.ticket_url,
+                                });
+                                void copyToClipboard(msg, () => {
+                                  setCopiedBookingFor(instance.id);
+                                  setTimeout(() => {
+                                    setCopiedBookingFor((prev) => (prev === instance.id ? null : prev));
+                                  }, 2000);
+                                });
+                              }}
+                            >
+                              {copiedBookingFor === instance.id ? (
+                                <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
+                              ) : (
+                                <FaPaperPlane aria-hidden="true" style={{ fontSize: '12px' }} />
                               )}
                             </button>
 
@@ -712,7 +803,7 @@ export function ScheduleSheet({
                           slotPerformersEntry={entry}
                           isAddPrompt={isFirstEmpty}
                           slotIndex={rowIndex}
-                          canReorder={Boolean(entry && col.visibleLineup.length > 1)}
+                          canReorder={Boolean(entry)}
                           performersCatalog={performersCatalog}
                           statsMap={statsMap}
                           activePerformerIdsOnDate={activeExcludingCurrent}
@@ -767,37 +858,27 @@ export function ScheduleSheet({
                               : undefined
                           }
                           readOnly={!permissions.canManageLineup}
-                          onCopyBookingMessage={
-                            entry
-                              ? () => {
-                                  const msg = renderBookingMessage(currentShow.booking_message_template, {
-                                    performerName: entry.performer_profile?.stage_name || 'Performer',
-                                    showTitle: currentShow.title,
-                                    showDateIso: col.instance.show_date,
-                                    performanceTime:
-                                      entry.performance_time ||
-                                      currentShow.default_performer_time ||
-                                      DEFAULT_PERFORMANCE_TIME,
-                                    ticketUrl: col.instance.ticket_url,
-                                  });
-                                  return copyToClipboard(msg);
-                                }
-                              : undefined
-                          }
                           draggableProps={
-                            entry
+                            permissions.canManageLineup
                               ? {
-                                  draggable: col.visibleLineup.length > 1,
+                                  draggable: Boolean(entry),
                                   isDragging:
-                                    dragState?.instanceId === col.instance.id &&
-                                    dragState?.slotId === entry.id,
+                                    Boolean(entry) &&
+                                    dragState?.kind === 'slot' &&
+                                    dragState.instanceId === col.instance.id &&
+                                    dragState.slotId === entry?.id,
                                   isDragOver:
                                     dragOver?.instanceId === col.instance.id &&
                                     dragOver?.visibleIndex === rowIndex &&
-                                    dragState?.instanceId === col.instance.id &&
-                                    dragState?.visibleIndex !== rowIndex,
+                                    !(
+                                      dragState?.kind === 'slot' &&
+                                      dragState.instanceId === col.instance.id &&
+                                      dragState.visibleIndex === rowIndex
+                                    ),
                                   onDragStart: (e) => {
+                                    if (!entry) return;
                                     setDragState({
+                                      kind: 'slot',
                                       instanceId: col.instance.id,
                                       slotId: entry.id,
                                       visibleIndex: rowIndex,
@@ -806,7 +887,7 @@ export function ScheduleSheet({
                                     e.dataTransfer.setData('text/plain', entry.id);
                                   },
                                   onDragOver: (e) => {
-                                    if (!dragState || dragState.instanceId !== col.instance.id) {
+                                    if (!dragState) {
                                       return;
                                     }
                                     e.preventDefault();
@@ -818,11 +899,35 @@ export function ScheduleSheet({
                                   },
                                   onDrop: (e) => {
                                     e.preventDefault();
-                                    if (dragState && dragState.instanceId === col.instance.id) {
-                                      reorderWithinColumn(
+                                    const targetPosition = entry ? entry.position : col.lineup.length;
+                                    if (dragState?.kind === 'slot') {
+                                      if (dragState.instanceId === col.instance.id) {
+                                        if (entry) {
+                                          reorderWithinColumn(
+                                            col.instance.id,
+                                            dragState.visibleIndex,
+                                            rowIndex
+                                          );
+                                        } else if (col.visibleLineup.length > 0) {
+                                          reorderWithinColumn(
+                                            col.instance.id,
+                                            dragState.visibleIndex,
+                                            col.visibleLineup.length - 1
+                                          );
+                                        }
+                                      } else {
+                                        onMoveSlotBetweenInstances?.(
+                                          dragState.instanceId,
+                                          dragState.slotId,
+                                          col.instance.id,
+                                          targetPosition
+                                        );
+                                      }
+                                    } else if (dragState?.kind === 'to-book') {
+                                      onDropToBookPerformer?.(
+                                        dragState.item,
                                         col.instance.id,
-                                        dragState.visibleIndex,
-                                        rowIndex
+                                        targetPosition
                                       );
                                     }
                                     setDragState(null);
@@ -944,6 +1049,7 @@ export function ScheduleSheet({
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 }
