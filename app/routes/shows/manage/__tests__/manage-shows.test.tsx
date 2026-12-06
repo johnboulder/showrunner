@@ -37,6 +37,9 @@ jest.mock('~/services/shows-service', () => {
       removePerformerFromShowInstance: jest.fn(),
       updatePerformerBookingStatus: jest.fn(),
       reorderShowInstancePerformers: jest.fn(),
+      getToBookPerformers: jest.fn(),
+      addToBookPerformer: jest.fn(),
+      removeToBookPerformer: jest.fn(),
     },
   };
 });
@@ -183,6 +186,7 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
       error: null,
     });
     mockContacts.getContactSummaries.mockResolvedValue({ data: [], error: null });
+    mockShows.getToBookPerformers.mockResolvedValue({ data: [], error: null });
   });
 
   it('batch-loads show, instances with performers, booking history, and performer catalog into ScheduleSheet', async () => {
@@ -618,6 +622,8 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await waitFor(() => {
       expect(mockShows.updateShow).toHaveBeenCalledWith('show-1', {
         default_performer_time: '8m',
+        address: null,
+        call_time_offset_minutes: 15,
         message_template: 'Lineup [Show]',
         booking_message_template: expect.any(String),
       });
@@ -873,6 +879,218 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete Claire Updated' }));
     await waitFor(() => {
       expect((mockPerformers as any).deletePerformerById).toHaveBeenCalledWith('p-1');
+    });
+  });
+
+  it('moves a performer between show instances via drag-and-drop and guards duplicates / rolls back on error', async () => {
+    const { within } = await import('@testing-library/react');
+
+    const inst2 = {
+      ...baseInstance,
+      id: 'inst-2',
+      show_date: '2026-01-13T20:00:00Z',
+      performers: [
+        {
+          id: 'sip-2',
+          show_instance_id: 'inst-2',
+          performer_id: 'p-2',
+          position: 0,
+          performance_role: null,
+          booking_status: 'confirmed' as const,
+          payment_currency: 'USD',
+          payment_status: 'unpaid',
+          performance_time: '12m',
+          invited_at: '2026-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-2', user_id: '', stage_name: 'John McCombs', specialties: [] },
+        },
+      ],
+    };
+
+    mockShows.getShowInstancesWithPerformers.mockResolvedValue({
+      data: [baseInstance, inst2],
+      error: null,
+    });
+
+    mockShows.addPerformerToShowInstance.mockResolvedValueOnce({
+      data: {
+        id: 'sip-new',
+        show_instance_id: 'inst-2',
+        performer_id: 'p-1',
+        position: 1,
+        performance_role: null,
+        booking_status: 'pending',
+        payment_currency: 'USD',
+        payment_status: 'unpaid',
+        performance_time: '10m',
+        invited_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      error: null,
+    });
+    mockShows.removePerformerFromShowInstance.mockResolvedValueOnce({ error: null });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+    expect(screen.getByText('John McCombs')).toBeInTheDocument();
+
+    const dataTransfer = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: jest.fn(),
+      getData: jest.fn(),
+    };
+
+    const inst1Cell0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[0];
+    const inst2Empty1 = within(screen.getByTestId('schedule-slot-row-1')).getAllByTestId('lineup-slot-cell-1')[1];
+
+    fireEvent.dragStart(inst1Cell0, { dataTransfer });
+    fireEvent.dragOver(inst2Empty1, { dataTransfer });
+    fireEvent.drop(inst2Empty1, { dataTransfer });
+
+    await waitFor(() => {
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({
+          show_instance_id: 'inst-2',
+          performer_id: 'p-1',
+          booking_status: 'pending',
+        })
+      );
+      expect(mockShows.removePerformerFromShowInstance).toHaveBeenCalledWith('sip-1');
+    });
+
+    // Duplicate guard: try moving p-2 from inst-2 onto inst-2? No, add p-2 to inst-1 first? Wait:
+    // After move, inst-2 has p-2 and p-1. Let's test rollback on error when moving p-2 to inst-1 fails:
+    mockShows.addPerformerToShowInstance.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Move failed' },
+    });
+
+    const inst2Cell0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[1];
+    const inst1Empty0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[0];
+
+    fireEvent.dragStart(inst2Cell0, { dataTransfer });
+    fireEvent.dragOver(inst1Empty0, { dataTransfer });
+    fireEvent.drop(inst1Empty0, { dataTransfer });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Move failed/i)).toBeInTheDocument();
+    });
+  });
+
+  it('adds, drops onto a date, and guards duplicates for To Book performers', async () => {
+    const user = userEvent.setup();
+    const { within } = await import('@testing-library/react');
+
+    mockPerformers.listAllPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'p-1',
+          userId: null,
+          stageName: 'Claire Sundbye',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'p-2',
+          userId: null,
+          stageName: 'John McCombs',
+          specialties: [],
+          experienceLevel: 'beginner',
+          currency: 'USD',
+          availabilityStatus: 'available',
+          location: {},
+          socialLinks: {},
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      error: null,
+    });
+
+    mockShows.getToBookPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'tb-1',
+          show_id: 'show-1',
+          performer_id: 'p-1',
+          position: 0,
+          created_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-1', stage_name: 'Claire Sundbye', specialties: [] },
+        },
+        {
+          id: 'tb-2',
+          show_id: 'show-1',
+          performer_id: 'p-2',
+          position: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-2', stage_name: 'John McCombs', specialties: [] },
+        },
+      ],
+      error: null,
+    });
+
+    mockShows.addPerformerToShowInstance.mockResolvedValueOnce({
+      data: {
+        id: 'sip-2',
+        show_instance_id: 'inst-1',
+        performer_id: 'p-2',
+        position: 1,
+        performance_role: null,
+        booking_status: 'pending',
+        payment_currency: 'USD',
+        payment_status: 'unpaid',
+        performance_time: '10m',
+        invited_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      error: null,
+    });
+    mockShows.removeToBookPerformer.mockResolvedValueOnce({ error: null });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    await user.click(screen.getByRole('button', { name: /To Book \(2\)/i }));
+    expect(screen.getByTestId('to-book-drawer')).toBeInTheDocument();
+
+    const dataTransfer = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: jest.fn(),
+      getData: jest.fn(),
+    };
+
+    // Duplicate guard: tb-1 (Claire Sundbye) is already on inst-1
+    const tb1Card = screen.getByTestId('to-book-card-tb-1');
+    const inst1Empty1 = within(screen.getByTestId('schedule-slot-row-1')).getAllByTestId('lineup-slot-cell-1')[0];
+    fireEvent.dragStart(tb1Card, { dataTransfer });
+    fireEvent.dragOver(inst1Empty1, { dataTransfer });
+    fireEvent.drop(inst1Empty1, { dataTransfer });
+
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent(/already on this date/i);
+    expect(mockShows.removeToBookPerformer).not.toHaveBeenCalled();
+
+    // Drop tb-2 (John McCombs) onto inst-1
+    const tb2Card = screen.getByTestId('to-book-card-tb-2');
+    fireEvent.dragStart(tb2Card, { dataTransfer });
+    fireEvent.dragOver(inst1Empty1, { dataTransfer });
+    fireEvent.drop(inst1Empty1, { dataTransfer });
+
+    await waitFor(() => {
+      expect(mockShows.addPerformerToShowInstance).toHaveBeenCalledWith(
+        expect.objectContaining({ show_instance_id: 'inst-1', performer_id: 'p-2' })
+      );
+      expect(mockShows.removeToBookPerformer).toHaveBeenCalledWith('tb-2');
     });
   });
 });

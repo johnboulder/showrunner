@@ -15,6 +15,7 @@ import {
   type ShowRole,
   type ShowShare,
   type ShareableUser,
+  type ShowToBookPerformer,
 } from '~/services/shows-service';
 import {
   performerService,
@@ -88,6 +89,7 @@ function ManageShow() {
   const [bookingHistory, setBookingHistory] = useState<BookingHistoryRow[]>([]);
   const [performersCatalog, setPerformersCatalog] = useState<PerformerProfile[]>([]);
   const [contactSummaries, setContactSummaries] = useState<Record<string, PerformerContactSummary[]>>({});
+  const [toBookPerformers, setToBookPerformers] = useState<ShowToBookPerformer[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -152,13 +154,20 @@ function ManageShow() {
       setError(null);
       setSaveState('idle');
 
-      const [showsRes, instancesRes, historyRes, performersRes, sharesRes] = await Promise.all([
+      const [showsRes, instancesRes, historyRes, performersRes, sharesRes, toBookRes] = await Promise.all([
         showsService.getShows(activeOrg?.id),
         showsService.getShowInstancesWithPerformers(showId),
         showsService.getOrgBookingHistory(activeOrg?.id),
         performerService.listAllPerformers(),
         Promise.resolve(showsService.getShowShares?.(showId)).catch(() => ({ data: [], error: null })),
+        Promise.resolve(showsService.getToBookPerformers?.(showId)).catch(() => ({ data: [], error: null })),
       ]);
+
+      if (toBookRes && !toBookRes.error && toBookRes.data) {
+        setToBookPerformers(toBookRes.data);
+      } else {
+        setToBookPerformers([]);
+      }
 
       if (sharesRes && !sharesRes.error && sharesRes.data) {
         setShowShares(sharesRes.data);
@@ -702,6 +711,330 @@ function ManageShow() {
     );
   };
 
+  const handleAddToBookPerformer = async (selection: PerformerTypeaheadSelection) => {
+    if (!show) return;
+    const performer = await resolvePerformerFromSelection(selection);
+    if (!performer) return;
+
+    if (toBookPerformers.some((item) => item.performer_id === performer.id)) {
+      return;
+    }
+
+    const prevList = toBookPerformers;
+    const nextPos = toBookPerformers.reduce((max, item) => Math.max(max, item.position), -1) + 1;
+    const tempId = `temp-tobook-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticRow: ShowToBookPerformer = {
+      id: tempId,
+      show_id: show.id,
+      performer_id: performer.id,
+      position: nextPos,
+      created_at: new Date().toISOString(),
+      performer_profile: toPerformerProfileSummary(performer),
+    };
+
+    await applyOptimisticMutation(
+      () => {
+        setToBookPerformers((prev) => [...prev, optimisticRow]);
+      },
+      () => {
+        setToBookPerformers(prevList);
+      },
+      async () => {
+        const { data, error: addErr } = await showsService.addToBookPerformer(
+          show.id,
+          performer.id,
+          nextPos
+        );
+        if (addErr || !data) {
+          return { error: addErr || { message: 'Failed to add performer to To Book' } };
+        }
+        setToBookPerformers((prev) => prev.map((item) => (item.id === tempId ? data : item)));
+        return { error: null };
+      }
+    );
+  };
+
+  const handleRemoveToBookPerformer = async (id: string) => {
+    if (isTempId(id)) return;
+    const prevList = toBookPerformers;
+
+    await applyOptimisticMutation(
+      () => {
+        setToBookPerformers((prev) => prev.filter((item) => item.id !== id));
+      },
+      () => {
+        setToBookPerformers(prevList);
+      },
+      async () => showsService.removeToBookPerformer(id)
+    );
+  };
+
+  const handleMoveSlotBetweenInstances = async (
+    sourceInstanceId: string,
+    sourceSlotId: string,
+    targetInstanceId: string,
+    targetPosition: number
+  ) => {
+    if (!show) return;
+    if (isTempId(sourceSlotId) || sourceInstanceId === targetInstanceId) return;
+
+    const sourceEntries = instancePerformers[sourceInstanceId] ?? [];
+    const targetEntries = instancePerformers[targetInstanceId] ?? [];
+    const sourceSlot = sourceEntries.find((p) => p.id === sourceSlotId);
+    if (!sourceSlot) return;
+
+    const isAlreadyActiveOnTarget = targetEntries.some(
+      (p) =>
+        p.performer_id === sourceSlot.performer_id &&
+        p.performance_role !== 'backup' &&
+        !isDroppedStatus(p.booking_status)
+    );
+    if (isAlreadyActiveOnTarget) {
+      const stageName = sourceSlot.performer_profile?.stage_name || 'Performer';
+      setError(`${stageName} is already on this date's lineup.`);
+      return;
+    }
+
+    const prevSource = sourceEntries;
+    const prevTarget = targetEntries;
+    const prevHistory = bookingHistory;
+
+    const targetLineup = targetEntries
+      .filter((p) => p.performance_role !== 'backup')
+      .sort((a, b) => a.position - b.position);
+    const targetBackups = targetEntries.filter((p) => p.performance_role === 'backup');
+    const clampedPosition = Math.max(0, Math.min(targetPosition, targetLineup.length));
+
+    const tempId = `temp-move-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const performanceTime = sourceSlot.performance_time || defaultPerformerTime;
+    const insertedEntry: ShowInstancePerformer = {
+      id: tempId,
+      show_instance_id: targetInstanceId,
+      performer_id: sourceSlot.performer_id,
+      position: clampedPosition,
+      performance_role: null,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      performance_time: performanceTime,
+      invited_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      performer_profile: sourceSlot.performer_profile,
+    };
+
+    const nextTargetLineup = [...targetLineup];
+    nextTargetLineup.splice(clampedPosition, 0, insertedEntry);
+    const compactedTarget = [
+      ...nextTargetLineup.map((p, idx) => ({ ...p, position: idx })),
+      ...targetBackups,
+    ];
+    const compactedSource = compactLineupPositions(
+      sourceEntries.filter((p) => p.id !== sourceSlotId)
+    );
+    const targetInstObj = instances.find((i) => i.id === targetInstanceId);
+
+    await applyOptimisticMutation(
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [sourceInstanceId]: compactedSource,
+          [targetInstanceId]: compactedTarget,
+        }));
+        setBookingHistory((prev) => [
+          ...prev.filter((h) => h.id !== sourceSlotId),
+          {
+            id: tempId,
+            show_instance_id: targetInstanceId,
+            performer_id: sourceSlot.performer_id,
+            booking_status: 'pending',
+            performance_role: null,
+            show_id: show.id,
+            show_date: targetInstObj?.show_date ?? '',
+          },
+        ]);
+      },
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [sourceInstanceId]: prevSource,
+          [targetInstanceId]: prevTarget,
+        }));
+        setBookingHistory(prevHistory);
+      },
+      async () => {
+        const { data: added, error: addErr } = await showsService.addPerformerToShowInstance({
+          show_instance_id: targetInstanceId,
+          performer_id: sourceSlot.performer_id,
+          position: clampedPosition,
+          booking_status: 'pending',
+          performance_time: performanceTime,
+        });
+        if (addErr || !added) {
+          return { error: addErr || { message: 'Failed to move performer' } };
+        }
+
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [targetInstanceId]: (prev[targetInstanceId] ?? []).map((p) =>
+            p.id === tempId ? { ...p, id: added.id } : p
+          ),
+        }));
+        setBookingHistory((prev) =>
+          prev.map((h) => (h.id === tempId ? { ...h, id: added.id } : h))
+        );
+
+        if (nextTargetLineup.length > 1 && clampedPosition < nextTargetLineup.length - 1) {
+          const reorderUpdates = nextTargetLineup.map((p, idx) => ({
+            id: p.id === tempId ? added.id : p.id,
+            position: idx,
+          }));
+          const { error: reorderErr } = await showsService.reorderShowInstancePerformers(reorderUpdates);
+          if (reorderErr) {
+            return { error: reorderErr };
+          }
+        }
+
+        const { error: removeErr } = await showsService.removePerformerFromShowInstance(sourceSlotId);
+        if (removeErr) {
+          void loadAllData();
+          return { error: removeErr };
+        }
+        return { error: null };
+      }
+    );
+  };
+
+  const handleDropToBookPerformer = async (
+    item: ShowToBookPerformer,
+    targetInstanceId: string,
+    targetPosition: number
+  ) => {
+    if (!show || isTempId(item.id)) return;
+    const targetEntries = instancePerformers[targetInstanceId] ?? [];
+    const isAlreadyActive = targetEntries.some(
+      (p) =>
+        p.performer_id === item.performer_id &&
+        p.performance_role !== 'backup' &&
+        !isDroppedStatus(p.booking_status)
+    );
+    if (isAlreadyActive) {
+      const stageName = item.performer_profile?.stage_name || 'Performer';
+      setError(`${stageName} is already on this date's lineup.`);
+      return;
+    }
+
+    const prevTarget = targetEntries;
+    const prevToBook = toBookPerformers;
+    const prevHistory = bookingHistory;
+
+    const targetLineup = targetEntries
+      .filter((p) => p.performance_role !== 'backup')
+      .sort((a, b) => a.position - b.position);
+    const targetBackups = targetEntries.filter((p) => p.performance_role === 'backup');
+    const clampedPosition = Math.max(0, Math.min(targetPosition, targetLineup.length));
+
+    const tempId = `temp-tobook-drop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const insertedEntry: ShowInstancePerformer = {
+      id: tempId,
+      show_instance_id: targetInstanceId,
+      performer_id: item.performer_id,
+      position: clampedPosition,
+      performance_role: null,
+      booking_status: 'pending',
+      payment_currency: 'USD',
+      payment_status: 'unpaid',
+      performance_time: defaultPerformerTime,
+      invited_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      performer_profile: item.performer_profile
+        ? {
+            id: item.performer_profile.id,
+            user_id: item.performer_profile.user_id ?? '',
+            stage_name: item.performer_profile.stage_name ?? 'Unnamed Performer',
+            bio: item.performer_profile.bio,
+            specialties: item.performer_profile.specialties,
+            profile_image_url: item.performer_profile.profile_image_url,
+          }
+        : undefined,
+    };
+
+    const nextTargetLineup = [...targetLineup];
+    nextTargetLineup.splice(clampedPosition, 0, insertedEntry);
+    const compactedTarget = [
+      ...nextTargetLineup.map((p, idx) => ({ ...p, position: idx })),
+      ...targetBackups,
+    ];
+    const targetInstObj = instances.find((i) => i.id === targetInstanceId);
+
+    await applyOptimisticMutation(
+      () => {
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [targetInstanceId]: compactedTarget,
+        }));
+        setToBookPerformers((prev) => prev.filter((tb) => tb.id !== item.id));
+        setBookingHistory((prev) => [
+          ...prev,
+          {
+            id: tempId,
+            show_instance_id: targetInstanceId,
+            performer_id: item.performer_id,
+            booking_status: 'pending',
+            performance_role: null,
+            show_id: show.id,
+            show_date: targetInstObj?.show_date ?? '',
+          },
+        ]);
+      },
+      () => {
+        setInstancePerformers((prev) => ({ ...prev, [targetInstanceId]: prevTarget }));
+        setToBookPerformers(prevToBook);
+        setBookingHistory(prevHistory);
+      },
+      async () => {
+        const { data: added, error: addErr } = await showsService.addPerformerToShowInstance({
+          show_instance_id: targetInstanceId,
+          performer_id: item.performer_id,
+          position: clampedPosition,
+          booking_status: 'pending',
+          performance_time: defaultPerformerTime,
+        });
+        if (addErr || !added) {
+          return { error: addErr || { message: 'Failed to add performer to show date' } };
+        }
+
+        setInstancePerformers((prev) => ({
+          ...prev,
+          [targetInstanceId]: (prev[targetInstanceId] ?? []).map((p) =>
+            p.id === tempId ? { ...p, id: added.id } : p
+          ),
+        }));
+        setBookingHistory((prev) =>
+          prev.map((h) => (h.id === tempId ? { ...h, id: added.id } : h))
+        );
+
+        if (nextTargetLineup.length > 1 && clampedPosition < nextTargetLineup.length - 1) {
+          const reorderUpdates = nextTargetLineup.map((p, idx) => ({
+            id: p.id === tempId ? added.id : p.id,
+            position: idx,
+          }));
+          const { error: reorderErr } = await showsService.reorderShowInstancePerformers(reorderUpdates);
+          if (reorderErr) {
+            return { error: reorderErr };
+          }
+        }
+
+        const { error: removeErr } = await showsService.removeToBookPerformer(item.id);
+        if (removeErr) {
+          return { error: removeErr };
+        }
+        return { error: null };
+      }
+    );
+  };
+
   const handleAddBackup = async (instanceId: string, selection: PerformerTypeaheadSelection) => {
     const performer = await resolvePerformerFromSelection(selection);
     if (!performer) return;
@@ -984,6 +1317,8 @@ function ManageShow() {
 
   const handleSaveSettings = async (updates: {
     default_performer_time: string;
+    address: string | null;
+    call_time_offset_minutes: number;
     message_template: string | null;
     booking_message_template: string | null;
   }) => {
@@ -1503,6 +1838,11 @@ function ManageShow() {
           onAddBackup={handleAddBackup}
           onPromoteBackup={handlePromoteBackup}
           onLogConfirmationContact={handleLogConfirmationContact}
+          toBookPerformers={toBookPerformers}
+          onAddToBookPerformer={handleAddToBookPerformer}
+          onRemoveToBookPerformer={handleRemoveToBookPerformer}
+          onMoveSlotBetweenInstances={handleMoveSlotBetweenInstances}
+          onDropToBookPerformer={handleDropToBookPerformer}
         />
 
         <PerformerStatsDrawer
