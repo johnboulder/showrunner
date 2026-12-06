@@ -253,4 +253,84 @@ describe('ScheduleSheet', () => {
     await user.click(screen.getByRole('button', { name: /Collapse backups/i }));
     expect(screen.queryByTestId('schedule-backups-row')).not.toBeInTheDocument();
   });
+
+  it('renders Archive Show and Settings buttons in toolbar and does not render Delete Show', async () => {
+    const user = userEvent.setup();
+    const onArchiveShow = jest.fn();
+    const onOpenSettings = jest.fn();
+
+    render(<ScheduleSheet {...buildProps({ onArchiveShow, onOpenSettings })} />);
+
+    expect(screen.queryByRole('button', { name: /^Delete show$/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Archive show/i }));
+    expect(onArchiveShow).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Show settings/i }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies rendered group chat message and ticket links, and surfaces clipboard errors', async () => {
+    const user = userEvent.setup();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const onEditTicketLink = jest.fn();
+    const onCopyError = jest.fn();
+    const props = buildProps({ onEditTicketLink, onCopyError });
+    props.currentShow = {
+      ...props.currentShow,
+      message_template: 'Hey! [Show] on [Date] - [TicketLink]',
+    };
+    props.instances = [
+      { ...props.instances[0], ticket_url: 'https://tickets.example.com/jan' },
+      { ...props.instances[1], ticket_url: null },
+    ];
+
+    render(<ScheduleSheet {...props} />);
+
+    // Copy group chat message for first date
+    const copyMsgButtons = screen.getAllByRole('button', { name: /Copy group chat message for/i });
+    await user.click(copyMsgButtons[0]);
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('Hey! 2026 Show Schedule on')
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('https://tickets.example.com/jan')
+    );
+
+    // Copy ticket link for first date
+    await user.click(screen.getByRole('button', { name: /Copy ticket link for/i }));
+    expect(writeText).toHaveBeenCalledWith('https://tickets.example.com/jan');
+
+    // Edit ticket link for first date
+    await user.click(screen.getByRole('button', { name: /Edit ticket link for/i }));
+    expect(onEditTicketLink).toHaveBeenCalledWith(props.instances[0]);
+
+    // Add ticket link for second date (no ticket_url)
+    await user.click(screen.getByRole('button', { name: /Add ticket link for/i }));
+    expect(onEditTicketLink).toHaveBeenCalledWith(props.instances[1]);
+
+    // Clipboard error handling
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+    await user.click(copyMsgButtons[1]);
+    expect(onCopyError).toHaveBeenCalledWith('Failed to copy to clipboard.');
+  });
+
+  it('forwards multi-line paste from LineupSlotCell to onMultiLinePaste', async () => {
+    const user = userEvent.setup();
+    const onMultiLinePaste = jest.fn();
+    render(<ScheduleSheet {...buildProps({ onMultiLinePaste })} />);
+
+    const janRow0 = within(screen.getByTestId('schedule-slot-row-0')).getAllByTestId('lineup-slot-cell-0')[0];
+    await user.click(within(janRow0).getByRole('button', { name: 'Claire Sundbye' }));
+    fireEvent.paste(within(janRow0).getByRole('combobox'), {
+      clipboardData: { getData: () => 'Alice\nBob' },
+    });
+
+    expect(onMultiLinePaste).toHaveBeenCalledWith('inst-jan', expect.objectContaining({ id: 's1' }), 0, ['Alice', 'Bob']);
+  });
 });

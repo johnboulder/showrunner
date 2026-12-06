@@ -10,6 +10,12 @@ import {
   FaTimes,
   FaCheckCircle,
   FaExclamationCircle,
+  FaArchive,
+  FaCog,
+  FaCommentDots,
+  FaTicketAlt,
+  FaEdit,
+  FaCheck,
 } from 'react-icons/fa';
 import type { Show, ShowInstance, ShowInstancePerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
@@ -20,6 +26,7 @@ import {
   parsePerformanceTime,
   formatTotalRuntime,
 } from '../utils/performance-time';
+import { renderGroupChatMessage } from '../utils/message-template';
 import { LineupSlotCell } from './lineup-slot-cell';
 import {
   PerformerTypeahead,
@@ -37,7 +44,10 @@ export interface ScheduleSheetProps {
   saveState: 'idle' | 'saving' | 'saved' | 'error';
   onSwitchShow: (showId: string) => void;
   onOpenCreateShow: () => void;
-  onDeleteShow?: () => void;
+  onArchiveShow?: () => void;
+  onOpenSettings?: () => void;
+  onEditTicketLink?: (instance: ShowInstance) => void;
+  onCopyError?: (message: string) => void;
   onOpenCreateInstance: () => void;
   onDeleteInstance: (instanceId: string) => void;
   onOpenStatsDrawer: () => void;
@@ -46,6 +56,12 @@ export interface ScheduleSheetProps {
     existingSlot: ShowInstancePerformer | null,
     targetPosition: number,
     selection: PerformerTypeaheadSelection
+  ) => void;
+  onMultiLinePaste?: (
+    instanceId: string,
+    existingSlot: ShowInstancePerformer | null,
+    targetPosition: number,
+    lines: string[]
   ) => void;
   onSlotStatusChange: (
     instanceId: string,
@@ -89,11 +105,15 @@ export function ScheduleSheet({
   saveState,
   onSwitchShow,
   onOpenCreateShow,
-  onDeleteShow,
+  onArchiveShow,
+  onOpenSettings,
+  onEditTicketLink,
+  onCopyError,
   onOpenCreateInstance,
   onDeleteInstance,
   onOpenStatsDrawer,
   onSelectSlotPerformer,
+  onMultiLinePaste,
   onSlotStatusChange,
   onSlotTimeChange,
   onRemoveSlot,
@@ -107,6 +127,21 @@ export function ScheduleSheet({
   const [addingBackupFor, setAddingBackupFor] = useState<string | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [dragOver, setDragOver] = useState<{ instanceId: string; visibleIndex: number } | null>(null);
+  const [copiedMessageFor, setCopiedMessageFor] = useState<string | null>(null);
+  const [copiedTicketFor, setCopiedTicketFor] = useState<string | null>(null);
+
+  const copyToClipboard = async (text: string, onSuccess: () => void) => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        onCopyError?.('Clipboard is not available in this browser.');
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      onSuccess();
+    } catch {
+      onCopyError?.('Failed to copy to clipboard.');
+    }
+  };
 
   const columnData = useMemo(() => {
     return instances.map((instance) => {
@@ -125,7 +160,8 @@ export function ScheduleSheet({
       const activeEntries = lineup.filter((p) => !isDroppedStatus(p.booking_status));
       const dropCount = lineup.length - activeEntries.length;
       const totalMinutes = activeEntries.reduce(
-        (sum, p) => sum + parsePerformanceTime(p.performance_time ?? DEFAULT_PERFORMANCE_TIME),
+        (sum, p) =>
+          sum + parsePerformanceTime(p.performance_time ?? currentShow.default_performer_time ?? DEFAULT_PERFORMANCE_TIME),
         0
       );
 
@@ -147,7 +183,7 @@ export function ScheduleSheet({
         allBackupAndActiveIds,
       };
     });
-  }, [instances, instancePerformers, showDroppedInline]);
+  }, [instances, instancePerformers, showDroppedInline, currentShow.default_performer_time]);
 
   const maxVisibleSlots = useMemo(
     () => columnData.reduce((max, col) => Math.max(max, col.visibleLineup.length), 0),
@@ -242,16 +278,29 @@ export function ScheduleSheet({
             <FaPlus aria-hidden="true" /> New Show
           </Button>
 
-          {onDeleteShow && (
+          {onArchiveShow && (
             <Button
               size="sm"
-              variant="outline-danger"
-              onClick={onDeleteShow}
-              aria-label="Delete show"
-              title="Delete show"
+              variant="outline-warning"
+              onClick={onArchiveShow}
+              aria-label="Archive show"
+              title="Archive show"
               className="d-inline-flex align-items-center gap-1"
             >
-              <FaTrash aria-hidden="true" /> Delete Show
+              <FaArchive aria-hidden="true" /> Archive Show
+            </Button>
+          )}
+
+          {onOpenSettings && (
+            <Button
+              size="sm"
+              variant="outline-light"
+              onClick={onOpenSettings}
+              aria-label="Show settings"
+              title="Show settings"
+              className="d-inline-flex align-items-center gap-1"
+            >
+              <FaCog aria-hidden="true" /> Settings
             </Button>
           )}
 
@@ -316,6 +365,81 @@ export function ScheduleSheet({
                           <div className="schedule-date-month">{month}</div>
                           <div className="schedule-date-num">{dateText}</div>
                           <div className="schedule-date-day">{dayAndTime}</div>
+                          <div className="d-flex justify-content-center align-items-center gap-2 mt-1">
+                            <button
+                              type="button"
+                              className="btn btn-link btn-sm text-secondary p-0"
+                              title="Copy group chat message"
+                              aria-label={`Copy group chat message for ${dateText}`}
+                              onClick={() => {
+                                const msg = renderGroupChatMessage(currentShow.message_template, {
+                                  showTitle: currentShow.title,
+                                  showDateIso: instance.show_date,
+                                  ticketUrl: instance.ticket_url,
+                                });
+                                void copyToClipboard(msg, () => {
+                                  setCopiedMessageFor(instance.id);
+                                  setTimeout(() => {
+                                    setCopiedMessageFor((prev) => (prev === instance.id ? null : prev));
+                                  }, 2000);
+                                });
+                              }}
+                            >
+                              {copiedMessageFor === instance.id ? (
+                                <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
+                              ) : (
+                                <FaCommentDots aria-hidden="true" style={{ fontSize: '12px' }} />
+                              )}
+                            </button>
+
+                            {instance.ticket_url ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm text-primary p-0"
+                                  title={`Copy ticket link: ${instance.ticket_url}`}
+                                  aria-label={`Copy ticket link for ${dateText}`}
+                                  onClick={() => {
+                                    void copyToClipboard(instance.ticket_url!, () => {
+                                      setCopiedTicketFor(instance.id);
+                                      setTimeout(() => {
+                                        setCopiedTicketFor((prev) => (prev === instance.id ? null : prev));
+                                      }, 2000);
+                                    });
+                                  }}
+                                >
+                                  {copiedTicketFor === instance.id ? (
+                                    <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
+                                  ) : (
+                                    <FaTicketAlt aria-hidden="true" style={{ fontSize: '12px' }} />
+                                  )}
+                                </button>
+                                {onEditTicketLink && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-link btn-sm text-secondary p-0"
+                                    title="Edit ticket link"
+                                    aria-label={`Edit ticket link for ${dateText}`}
+                                    onClick={() => onEditTicketLink(instance)}
+                                  >
+                                    <FaEdit aria-hidden="true" style={{ fontSize: '11px' }} />
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              onEditTicketLink && (
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm text-muted p-0"
+                                  title="Add ticket link"
+                                  aria-label={`Add ticket link for ${dateText}`}
+                                  onClick={() => onEditTicketLink(instance)}
+                                >
+                                  <FaTicketAlt aria-hidden="true" style={{ fontSize: '12px' }} />
+                                </button>
+                              )
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -368,6 +492,17 @@ export function ScheduleSheet({
                               entry ? entry.position : col.lineup.length,
                               selection
                             )
+                          }
+                          onMultiLinePaste={
+                            onMultiLinePaste
+                              ? (lines) =>
+                                  onMultiLinePaste(
+                                    col.instance.id,
+                                    entry,
+                                    entry ? entry.position : col.lineup.length,
+                                    lines
+                                  )
+                              : undefined
                           }
                           onStatusChange={(nextStatus) => {
                             if (entry) {

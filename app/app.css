@@ -63,12 +63,18 @@ body {
 }
 
 .schedule-sheet-table {
-  width: 100%;
+  width: max-content;
   border-collapse: separate;
   border-spacing: 0;
-  table-layout: fixed;
+  table-layout: auto;
   font-size: 12.5px;
   line-height: 1.25;
+}
+
+.schedule-sheet-table thead th:not(.schedule-sheet-idx-col),
+.schedule-sheet-table tbody td:not(.schedule-sheet-idx-col) {
+  min-width: 170px;
+  max-width: 280px;
 }
 
 .schedule-sheet-table th,
@@ -86,8 +92,6 @@ body {
   background: #f8fafc;
   padding: 6px 8px;
   text-align: center;
-  min-width: 220px;
-  width: 240px;
 }
 
 .schedule-sheet-idx-col {
