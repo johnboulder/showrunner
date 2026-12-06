@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Show } from '~/services/shows-service';
 import { ShowSettingsModal } from '../show-settings-modal';
-import { DEFAULT_MESSAGE_TEMPLATE } from '../../utils/message-template';
+import { DEFAULT_MESSAGE_TEMPLATE, DEFAULT_BOOKING_MESSAGE_TEMPLATE } from '../../utils/message-template';
 import { DEFAULT_PERFORMANCE_TIME } from '../../utils/performance-time';
 
 const baseShow: Show = {
@@ -32,6 +32,9 @@ describe('ShowSettingsModal', () => {
 
     expect(screen.getByLabelText('Default Performer Time')).toHaveValue(DEFAULT_PERFORMANCE_TIME);
     expect(screen.getByLabelText('Group Chat Message Template')).toHaveValue(DEFAULT_MESSAGE_TEMPLATE);
+    expect(screen.getByLabelText('Booking Message Template')).toHaveValue(DEFAULT_BOOKING_MESSAGE_TEMPLATE);
+    expect(screen.getByText('[Performer]')).toBeInTheDocument();
+    expect(screen.getByText('[Time]')).toBeInTheDocument();
     expect(screen.getByText('[Date]')).toBeInTheDocument();
     expect(screen.getByText('[Show]')).toBeInTheDocument();
     expect(screen.getByText('[TicketLink]')).toBeInTheDocument();
@@ -70,9 +73,11 @@ describe('ShowSettingsModal', () => {
 
     const timeInput = screen.getByLabelText('Default Performer Time');
     const templateInput = screen.getByLabelText('Group Chat Message Template');
+    const bookingInput = screen.getByLabelText('Booking Message Template');
     await userEvent.clear(timeInput);
     await userEvent.type(timeInput, '7');
     fireEvent.change(templateInput, { target: { value: 'Lineup [Show] on [Date] [TicketLink]' } });
+    fireEvent.change(bookingInput, { target: { value: 'Hey [Performer], [Time] on [Date]' } });
 
     await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
 
@@ -80,6 +85,7 @@ describe('ShowSettingsModal', () => {
       expect(onSave).toHaveBeenCalledWith({
         default_performer_time: '7m',
         message_template: 'Lineup [Show] on [Date] [TicketLink]',
+        booking_message_template: 'Hey [Performer], [Time] on [Date]',
       });
     });
   });

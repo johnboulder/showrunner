@@ -66,7 +66,7 @@ describe('LineupSlotCell', () => {
     );
 
     expect(container.querySelector('.slot-stripe-confirmed')).toBeInTheDocument();
-    expect(screen.getByText('7×')).toBeInTheDocument();
+    expect(screen.queryByText('7×')).not.toBeInTheDocument();
     expect(screen.queryByTestId('drop-warning-badge')).not.toBeInTheDocument();
     expect(screen.getByText('10m')).toBeInTheDocument();
 
@@ -305,5 +305,39 @@ describe('LineupSlotCell', () => {
     });
     expect(onMultiLinePaste).toHaveBeenCalledWith(['Dana', 'Eli']);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('copies booking message and respects readOnly mode', async () => {
+    const user = userEvent.setup();
+    const onCopyBookingMessage = jest.fn().mockResolvedValue(true);
+
+    render(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot()}
+        slotIndex={0}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+        onLogConfirmationContact={jest.fn()}
+        onCopyBookingMessage={onCopyBookingMessage}
+        readOnly={true}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /Booking status:/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Claire Sundbye' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Stage time 10m/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Remove Claire Sundbye/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Log confirmation sent/i })).not.toBeInTheDocument();
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy booking message for Claire Sundbye' });
+    expect(copyBtn).toBeEnabled();
+    await user.click(copyBtn);
+    expect(onCopyBookingMessage).toHaveBeenCalledTimes(1);
   });
 });

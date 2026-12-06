@@ -7,6 +7,7 @@ import {
   FaExclamationTriangle,
   FaTimes,
   FaEnvelope,
+  FaCopy,
 } from 'react-icons/fa';
 import type { ShowInstancePerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
@@ -50,6 +51,8 @@ export interface LineupSlotCellProps {
   onMoveDown?: () => void;
   onLogConfirmationContact?: () => void;
   onMultiLinePaste?: (lines: string[]) => void;
+  onCopyBookingMessage?: () => Promise<boolean | void> | boolean | void;
+  readOnly?: boolean;
   draggableProps?: LineupSlotDraggableProps;
 }
 
@@ -76,10 +79,13 @@ export function LineupSlotCell({
   onMoveDown,
   onLogConfirmationContact,
   onMultiLinePaste,
+  onCopyBookingMessage,
+  readOnly = false,
   draggableProps,
 }: LineupSlotCellProps) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [isEditingTime, setIsEditingTime] = useState(false);
+  const [copiedBooking, setCopiedBooking] = useState(false);
   const savedTime = slotPerformersEntry?.performance_time ?? DEFAULT_PERFORMANCE_TIME;
   const [draftTime, setDraftTime] = useState(savedTime);
   const timeInputRef = useRef<HTMLInputElement>(null);
@@ -135,10 +141,11 @@ export function LineupSlotCell({
         <button
           type="button"
           className="slot-empty-trigger"
-          onClick={() => setIsEditingName(true)}
+          disabled={readOnly}
+          onClick={() => !readOnly && setIsEditingName(true)}
           aria-label={isAddPrompt ? '+ Add performer' : `Add performer at slot ${slotIndex + 1}`}
         >
-          {isAddPrompt ? '+ Add performer' : ''}
+          {isAddPrompt && !readOnly ? '+ Add performer' : ''}
         </button>
       </div>
     );
@@ -203,14 +210,14 @@ export function LineupSlotCell({
       data-testid={`lineup-slot-cell-${slotIndex}`}
       tabIndex={0}
       onKeyDown={handleCellKeyDown}
-      draggable={Boolean(canReorder && !isEditingName && !isEditingTime && draggableProps?.draggable)}
-      onDragStart={draggableProps?.onDragStart}
-      onDragOver={draggableProps?.onDragOver}
-      onDragLeave={draggableProps?.onDragLeave}
-      onDrop={draggableProps?.onDrop}
-      onDragEnd={draggableProps?.onDragEnd}
+      draggable={Boolean(!readOnly && canReorder && !isEditingName && !isEditingTime && draggableProps?.draggable)}
+      onDragStart={readOnly ? undefined : draggableProps?.onDragStart}
+      onDragOver={readOnly ? undefined : draggableProps?.onDragOver}
+      onDragLeave={readOnly ? undefined : draggableProps?.onDragLeave}
+      onDrop={readOnly ? undefined : draggableProps?.onDrop}
+      onDragEnd={readOnly ? undefined : draggableProps?.onDragEnd}
     >
-      {canReorder && !isEditingName && (
+      {!readOnly && canReorder && !isEditingName && (
         <span className="slot-grip" title="Drag to reorder (or Alt+Up/Down)" aria-hidden="true">
           <FaGripVertical />
         </span>
@@ -220,8 +227,9 @@ export function LineupSlotCell({
         type="button"
         className={`slot-status-btn slot-status-${uiStatus}`}
         aria-label={`Booking status: ${statusLabel}. Click to cycle status`}
-        title={`Status: ${statusLabel} (click to cycle)`}
-        onClick={() => onStatusChange(cycleDbBookingStatus(slotPerformersEntry.booking_status))}
+        title={`Status: ${statusLabel}${readOnly ? '' : ' (click to cycle)'}`}
+        disabled={readOnly}
+        onClick={() => !readOnly && onStatusChange(cycleDbBookingStatus(slotPerformersEntry.booking_status))}
       >
         <StatusIcon aria-hidden="true" />
       </button>
@@ -244,7 +252,8 @@ export function LineupSlotCell({
           type="button"
           className={`slot-name-btn${isDropped ? ' slot-name-dropped' : ''}`}
           title={stageName}
-          onClick={() => setIsEditingName(true)}
+          disabled={readOnly}
+          onClick={() => !readOnly && setIsEditingName(true)}
         >
           {stageName}
         </button>
@@ -252,12 +261,6 @@ export function LineupSlotCell({
 
       {!isEditingName && (
         <div className="slot-meta-group">
-          <span
-            className="slot-stat-micro"
-            title={`Booked ${bookedCount}× · Dropped ${dropCount}×`}
-          >
-            {bookedCount}×
-          </span>
           {dropCount > 0 && (
             <span
               className="slot-stat-micro slot-stat-warn"
@@ -285,15 +288,33 @@ export function LineupSlotCell({
               type="button"
               className={`slot-time-pill${isDropped ? ' slot-time-dropped' : ''}`}
               aria-label={`Stage time ${isDropped ? '0m' : savedTime} for ${stageName}`}
-              title={isDropped ? 'Dropped (0m counted toward runtime)' : 'Click to edit stage time'}
-              disabled={isDropped}
-              onClick={() => setIsEditingTime(true)}
+              title={isDropped ? 'Dropped (0m counted toward runtime)' : readOnly ? 'Stage time' : 'Click to edit stage time'}
+              disabled={isDropped || readOnly}
+              onClick={() => !readOnly && setIsEditingTime(true)}
             >
               {isDropped ? '0m' : savedTime}
             </button>
           )}
 
-          {onLogConfirmationContact && (
+          {onCopyBookingMessage && (
+            <button
+              type="button"
+              className={`slot-action-btn${copiedBooking ? ' text-success' : ''}`}
+              aria-label={`Copy booking message for ${stageName}`}
+              title="Copy booking message"
+              onClick={async () => {
+                const res = await onCopyBookingMessage();
+                if (res !== false) {
+                  setCopiedBooking(true);
+                  setTimeout(() => setCopiedBooking(false), 2000);
+                }
+              }}
+            >
+              {copiedBooking ? <FaCheck aria-hidden="true" /> : <FaCopy aria-hidden="true" />}
+            </button>
+          )}
+
+          {!readOnly && onLogConfirmationContact && (
             <button
               type="button"
               className={`slot-action-btn${contactSummary ? ' is-contacted' : ''}`}
@@ -305,15 +326,17 @@ export function LineupSlotCell({
             </button>
           )}
 
-          <button
-            type="button"
-            className="slot-action-btn slot-remove-btn"
-            aria-label={`Remove ${stageName} from lineup`}
-            title="Remove from lineup (does not record a drop)"
-            onClick={onRemove}
-          >
-            <FaTimes aria-hidden="true" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="slot-action-btn slot-remove-btn"
+              aria-label={`Remove ${stageName} from lineup`}
+              title="Remove from lineup (does not record a drop)"
+              onClick={onRemove}
+            >
+              <FaTimes aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
     </div>
