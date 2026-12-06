@@ -76,6 +76,8 @@ export interface Show {
   default_performer_time?: string | null;
   message_template?: string | null;
   booking_message_template?: string | null;
+  address?: string | null;
+  call_time_offset_minutes?: number | null;
   is_archived?: boolean;
   archived_at?: string | null;
   archived_by?: string | null;
@@ -158,6 +160,25 @@ export interface CreateShowData {
   default_performer_time?: string | null;
   message_template?: string | null;
   booking_message_template?: string | null;
+  address?: string | null;
+  call_time_offset_minutes?: number | null;
+}
+
+export interface ShowToBookPerformer {
+  id: string;
+  show_id: string;
+  performer_id: string;
+  position: number;
+  created_by?: string | null;
+  created_at: string;
+  performer_profile?: {
+    id: string;
+    user_id?: string | null;
+    stage_name?: string;
+    bio?: string;
+    specialties: string[];
+    profile_image_url?: string;
+  };
 }
 
 export type UpdateShowData = Partial<Omit<CreateShowData, 'org_id'>>;
@@ -643,6 +664,46 @@ export const showsService = {
     }
 
     return { data: { ...created, performers: [] }, error: null };
+  },
+
+  async getToBookPerformers(showId: string): Promise<{ data: ShowToBookPerformer[] | null; error: any }> {
+    const { data, error } = await supabase
+      .from('show_to_book_performers')
+      .select('*, performer_profile:performer_profiles(id, user_id, stage_name, bio, specialties, profile_image_url)')
+      .eq('show_id', showId)
+      .order('position', { ascending: true })
+      .order('created_at', { ascending: true });
+
+    return { data, error };
+  },
+
+  async addToBookPerformer(
+    showId: string,
+    performerId: string,
+    position: number
+  ): Promise<{ data: ShowToBookPerformer | null; error: any }> {
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data, error } = await supabase
+      .from('show_to_book_performers')
+      .insert({
+        show_id: showId,
+        performer_id: performerId,
+        position,
+        created_by: user?.id ?? null,
+      })
+      .select('*, performer_profile:performer_profiles(id, user_id, stage_name, bio, specialties, profile_image_url)')
+      .single();
+
+    return { data, error };
+  },
+
+  async removeToBookPerformer(id: string): Promise<{ error: any }> {
+    const { error } = await supabase
+      .from('show_to_book_performers')
+      .delete()
+      .eq('id', id);
+
+    return { error };
   },
 };
 

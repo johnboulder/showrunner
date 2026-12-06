@@ -1272,6 +1272,121 @@ describe('ShowsService', () => {
         );
       });
     });
+
+    describe('Show address, call_time_offset_minutes, and To Book performers', () => {
+      it('updateShow passes address and call_time_offset_minutes to update', async () => {
+        const updatedShow = createMockShow({
+          id: 'show-1',
+          address: '123 Main St',
+          call_time_offset_minutes: 30,
+        });
+        mockSingle.mockResolvedValueOnce({ data: updatedShow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockEq.mockReturnValue({ select: mockSelect });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+
+        const result = await showsService.updateShow('show-1', {
+          address: '123 Main St',
+          call_time_offset_minutes: 30,
+        });
+
+        expect(mockFrom).toHaveBeenCalledWith('shows');
+        expect(mockUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            address: '123 Main St',
+            call_time_offset_minutes: 30,
+          })
+        );
+        expect(mockEq).toHaveBeenCalledWith('id', 'show-1');
+        expect(result).toEqual({ data: updatedShow, error: null });
+      });
+
+      it('getToBookPerformers queries show_to_book_performers ordered by position and created_at', async () => {
+        const mockRows = [
+          {
+            id: 'tb-1',
+            show_id: 'show-1',
+            performer_id: 'perf-1',
+            position: 0,
+            created_by: 'user-456',
+            created_at: '2026-12-06T00:00:00Z',
+            performer_profile: {
+              id: 'perf-1',
+              user_id: 'user-1',
+              stage_name: 'Alice',
+              bio: 'Comedian',
+              specialties: ['Standup'],
+              profile_image_url: 'https://example.com/a.jpg',
+            },
+          },
+        ];
+
+        mockOrder
+          .mockReturnValueOnce({ order: mockOrder })
+          .mockResolvedValueOnce({ data: mockRows, error: null });
+        mockEq.mockReturnValue({ order: mockOrder });
+        mockSelect.mockReturnValue({ eq: mockEq });
+
+        const result = await showsService.getToBookPerformers('show-1');
+
+        expect(mockFrom).toHaveBeenCalledWith('show_to_book_performers');
+        expect(mockSelect).toHaveBeenCalledWith(
+          '*, performer_profile:performer_profiles(id, user_id, stage_name, bio, specialties, profile_image_url)'
+        );
+        expect(mockEq).toHaveBeenCalledWith('show_id', 'show-1');
+        expect(mockOrder).toHaveBeenNthCalledWith(1, 'position', { ascending: true });
+        expect(mockOrder).toHaveBeenNthCalledWith(2, 'created_at', { ascending: true });
+        expect(result).toEqual({ data: mockRows, error: null });
+      });
+
+      it('addToBookPerformer inserts row with current user and returns joined row', async () => {
+        const insertedRow = {
+          id: 'tb-1',
+          show_id: 'show-1',
+          performer_id: 'perf-1',
+          position: 0,
+          created_by: 'user-456',
+          created_at: '2026-12-06T00:00:00Z',
+          performer_profile: {
+            id: 'perf-1',
+            user_id: 'user-1',
+            stage_name: 'Alice',
+            specialties: [],
+          },
+        };
+
+        mockSingle.mockResolvedValueOnce({ data: insertedRow, error: null });
+        mockSelect.mockReturnValue({ single: mockSingle });
+        mockInsert.mockReturnValue({ select: mockSelect });
+
+        const result = await showsService.addToBookPerformer('show-1', 'perf-1', 0);
+
+        expect(mockSupabase.auth.getUser).toHaveBeenCalled();
+        expect(mockFrom).toHaveBeenCalledWith('show_to_book_performers');
+        expect(mockInsert).toHaveBeenCalledWith({
+          show_id: 'show-1',
+          performer_id: 'perf-1',
+          position: 0,
+          created_by: 'user-456',
+        });
+        expect(mockSelect).toHaveBeenCalledWith(
+          '*, performer_profile:performer_profiles(id, user_id, stage_name, bio, specialties, profile_image_url)'
+        );
+        expect(result).toEqual({ data: insertedRow, error: null });
+      });
+
+      it('removeToBookPerformer deletes from show_to_book_performers by id', async () => {
+        mockEq.mockResolvedValueOnce({ error: null });
+        mockDelete.mockReturnValue({ eq: mockEq });
+
+        const result = await showsService.removeToBookPerformer('tb-1');
+
+        expect(mockFrom).toHaveBeenCalledWith('show_to_book_performers');
+        expect(mockDelete).toHaveBeenCalled();
+        expect(mockEq).toHaveBeenCalledWith('id', 'tb-1');
+        expect(result).toEqual({ error: null });
+      });
+    });
   });
 });
 
