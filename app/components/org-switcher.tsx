@@ -22,7 +22,18 @@ export const OrgSwitcher: React.FC = () => {
   }
 
   return (
-    <NavDropdown title={activeOrg?.name ?? 'Select Org'} id="org-switcher">
+    <NavDropdown
+      title={
+        <span
+          className="text-truncate d-inline-block align-bottom"
+          style={{ maxWidth: '170px' }}
+          title={activeOrg?.name ?? 'Select Org'}
+        >
+          {activeOrg?.name ?? 'Select Org'}
+        </span>
+      }
+      id="org-switcher"
+    >
       {organizations.map(org => (
         <NavDropdown.Item
           key={org.id}
