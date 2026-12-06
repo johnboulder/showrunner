@@ -970,7 +970,7 @@ function ManageShow() {
           </Modal.Header>
           <Form onSubmit={handleCreateInstance}>
             <Modal.Body>
-              <Form.Group className="mb-3">
+              <Form.Group className="mb-3" controlId="show-instance-date">
                 <Form.Label>Show Date *</Form.Label>
                 <Form.Control
                   type="date"
@@ -980,7 +980,7 @@ function ManageShow() {
                   data-testid="date-input"
                 />
               </Form.Group>
-              <Form.Group className="mb-3">
+              <Form.Group className="mb-3" controlId="show-instance-time">
                 <Form.Label>Show Time *</Form.Label>
                 <Form.Control
                   type="time"
@@ -990,7 +990,7 @@ function ManageShow() {
                   data-testid="time-input"
                 />
               </Form.Group>
-              <Form.Group className="mb-3">
+              <Form.Group className="mb-3" controlId="show-instance-notes">
                 <Form.Label>Notes (Optional)</Form.Label>
                 <Form.Control
                   as="textarea"

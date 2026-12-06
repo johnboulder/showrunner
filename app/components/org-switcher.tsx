@@ -10,7 +10,15 @@ export const OrgSwitcher: React.FC = () => {
   }
 
   if (organizations.length === 1) {
-    return <span className="navbar-text">{activeOrg?.name}</span>;
+    return (
+      <span
+        className="navbar-text text-truncate d-inline-block align-middle"
+        style={{ maxWidth: '180px' }}
+        title={activeOrg?.name}
+      >
+        {activeOrg?.name}
+      </span>
+    );
   }
 
   return (
