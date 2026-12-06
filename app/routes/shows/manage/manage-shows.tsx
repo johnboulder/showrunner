@@ -95,6 +95,7 @@ function ManageShow() {
     try {
       setIsLoading(true);
       setError(null);
+      setSaveState('idle');
 
       const [showsRes, instancesRes, historyRes, performersRes] = await Promise.all([
         showsService.getShows(activeOrg?.id),

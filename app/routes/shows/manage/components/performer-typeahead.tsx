@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { FaPlus, FaExclamationTriangle } from 'react-icons/fa';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerStats } from '../utils/performer-stats';
@@ -42,6 +43,7 @@ export function PerformerTypeahead({
 }: PerformerTypeaheadProps) {
   const [query, setQuery] = useState(initialValue);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = useId();
 
@@ -104,6 +106,41 @@ export function PerformerTypeahead({
     setHighlightedIndex(0);
   }, [normalizedQuery, items.length]);
 
+  useLayoutEffect(() => {
+    if (items.length === 0) {
+      setMenuStyle(null);
+      return;
+    }
+
+    const updatePosition = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const estimatedMenuHeight = Math.min(items.length * 34 + 12, 290);
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openAbove = spaceBelow < estimatedMenuHeight && rect.top > spaceBelow;
+
+      setMenuStyle({
+        position: 'fixed',
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 280)),
+        width: Math.max(rect.width, 260),
+        maxWidth: 340,
+        zIndex: 1060,
+        ...(openAbove
+          ? { bottom: window.innerHeight - rect.top + 2 }
+          : { top: rect.bottom + 2 }),
+      });
+    };
+
+    updatePosition();
+    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('resize', updatePosition);
+    };
+  }, [items.length]);
+
   const commitItem = (item: TypeaheadItem | undefined) => {
     if (!item || item.disabled) return;
     if (item.kind === 'existing') {
@@ -149,79 +186,89 @@ export function PerformerTypeahead({
         onKeyDown={handleKeyDown}
         onBlur={onCancel}
       />
-      {items.length > 0 && (
-        <div id={listboxId} role="listbox" className="performer-typeahead-menu">
-          {items.map((item, idx) => {
-            const isHighlighted = idx === highlightedIndex;
-            if (item.kind === 'existing') {
-              const stats = statsMap.get(item.performer.id);
-              const bookedCount = stats?.bookedCount ?? 0;
-              const dropCount = stats?.dropCount ?? 0;
-              const lastDate = stats?.lastBookedDate ? formatShortDate(stats.lastBookedDate) : null;
-              const hasHistory = bookedCount > 0 || dropCount > 0;
+      {items.length > 0 &&
+        (() => {
+          const menu = (
+            <div
+              id={listboxId}
+              role="listbox"
+              className="performer-typeahead-menu"
+              style={menuStyle ?? undefined}
+            >
+              {items.map((item, idx) => {
+                const isHighlighted = idx === highlightedIndex;
+                if (item.kind === 'existing') {
+                  const stats = statsMap.get(item.performer.id);
+                  const bookedCount = stats?.bookedCount ?? 0;
+                  const dropCount = stats?.dropCount ?? 0;
+                  const lastDate = stats?.lastBookedDate ? formatShortDate(stats.lastBookedDate) : null;
+                  const hasHistory = bookedCount > 0 || dropCount > 0;
 
-              return (
-                <div
-                  key={item.performer.id}
-                  role="option"
-                  aria-selected={isHighlighted}
-                  aria-disabled={item.disabled ? 'true' : undefined}
-                  className={`performer-typeahead-option${isHighlighted ? ' is-highlighted' : ''}${
-                    item.disabled ? ' is-disabled' : ''
-                  }`}
-                  onMouseEnter={() => setHighlightedIndex(idx)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    commitItem(item);
-                  }}
-                >
-                  <span className="performer-typeahead-name">
-                    {item.performer.stageName}
-                  </span>
-                  <span className="performer-typeahead-meta">
-                    {item.disabled ? (
-                      <span className="text-muted">Already on this date</span>
-                    ) : hasHistory ? (
-                      <>
-                        <span>Booked {bookedCount}× · </span>
-                        <span className={dropCount > 0 ? 'text-danger fw-semibold' : undefined}>
-                          {dropCount > 0 && <FaExclamationTriangle className="me-1" aria-hidden="true" />}
-                          {dropCount} drops
-                        </span>
-                        {lastDate && <span> · Last: {lastDate}</span>}
-                      </>
-                    ) : (
-                      <span>No bookings yet</span>
-                    )}
-                  </span>
-                </div>
-              );
-            }
+                  return (
+                    <div
+                      key={item.performer.id}
+                      role="option"
+                      aria-selected={isHighlighted}
+                      aria-disabled={item.disabled ? 'true' : undefined}
+                      className={`performer-typeahead-option${isHighlighted ? ' is-highlighted' : ''}${
+                        item.disabled ? ' is-disabled' : ''
+                      }`}
+                      onMouseEnter={() => setHighlightedIndex(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        commitItem(item);
+                      }}
+                    >
+                      <span className="performer-typeahead-name">
+                        {item.performer.stageName}
+                      </span>
+                      <span className="performer-typeahead-meta">
+                        {item.disabled ? (
+                          <span className="text-muted">Already on this date</span>
+                        ) : hasHistory ? (
+                          <>
+                            <span>Booked {bookedCount}× · </span>
+                            <span className={dropCount > 0 ? 'text-danger fw-semibold' : undefined}>
+                              {dropCount > 0 && <FaExclamationTriangle className="me-1" aria-hidden="true" />}
+                              {dropCount} drops
+                            </span>
+                            {lastDate && <span> · Last: {lastDate}</span>}
+                          </>
+                        ) : (
+                          <span>No bookings yet</span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                }
 
-            return (
-              <div
-                key={`new-${item.stageName}`}
-                role="option"
-                aria-selected={isHighlighted}
-                className={`performer-typeahead-option performer-typeahead-add${
-                  isHighlighted ? ' is-highlighted' : ''
-                }`}
-                onMouseEnter={() => setHighlightedIndex(idx)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  commitItem(item);
-                }}
-              >
-                <span className="d-inline-flex align-items-center gap-1">
-                  <FaPlus aria-hidden="true" />
-                  <span>Add &quot;{item.stageName}&quot;</span>
-                </span>
-                <span className="performer-typeahead-meta">Enter</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                return (
+                  <div
+                    key={`new-${item.stageName}`}
+                    role="option"
+                    aria-selected={isHighlighted}
+                    className={`performer-typeahead-option performer-typeahead-add${
+                      isHighlighted ? ' is-highlighted' : ''
+                    }`}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commitItem(item);
+                    }}
+                  >
+                    <span className="d-inline-flex align-items-center gap-1">
+                      <FaPlus aria-hidden="true" />
+                      <span>Add &quot;{item.stageName}&quot;</span>
+                    </span>
+                    <span className="performer-typeahead-meta">Enter</span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+
+          return typeof document !== 'undefined' ? createPortal(menu, document.body) : menu;
+        })()}
     </div>
   );
 }

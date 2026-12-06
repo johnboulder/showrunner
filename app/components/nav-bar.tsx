@@ -70,24 +70,24 @@ export function NavBar() {
                   <NavDropdown.Item as={Link} to="/shows/performing" onClick={closeMenu}>Performing</NavDropdown.Item>
                 </NavDropdown>
               ) : (
-                <Nav.Link as={Link} to={getShowsNavTarget(isProducer, isPerformer)} active={location.pathname.startsWith('/shows')} onClick={closeMenu}>
+                <Nav.Link as={Link} to={getShowsNavTarget(isProducer, isPerformer)} active={location.pathname.startsWith('/shows')} onClick={closeMenu} className="text-nowrap">
                   Shows
                 </Nav.Link>
               )}
               
               {/* Role-based navigation items */}
               {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
-                <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'} onClick={closeMenu}>
+                <Nav.Link as={Link} to="/admin/users" active={location.pathname === '/admin/users'} onClick={closeMenu} className="text-nowrap">
                   User Management
                 </Nav.Link>
               )}
               
-              <Nav.Link as={Link} to="/profile" active={location.pathname === '/profile'} onClick={closeMenu}>
+              <Nav.Link as={Link} to="/profile" active={location.pathname === '/profile'} onClick={closeMenu} className="text-nowrap">
                 Profile
               </Nav.Link>
               
               {/* Temporary demo link */}
-              <Nav.Link as={Link} to="/role-demo" active={location.pathname === '/role-demo'} onClick={closeMenu}>
+              <Nav.Link as={Link} to="/role-demo" active={location.pathname === '/role-demo'} onClick={closeMenu} className="text-nowrap">
                 Role Demo
               </Nav.Link>
             </Nav>
