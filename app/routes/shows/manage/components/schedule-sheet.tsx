@@ -37,6 +37,7 @@ export interface ScheduleSheetProps {
   saveState: 'idle' | 'saving' | 'saved' | 'error';
   onSwitchShow: (showId: string) => void;
   onOpenCreateShow: () => void;
+  onDeleteShow?: () => void;
   onOpenCreateInstance: () => void;
   onDeleteInstance: (instanceId: string) => void;
   onOpenStatsDrawer: () => void;
@@ -88,6 +89,7 @@ export function ScheduleSheet({
   saveState,
   onSwitchShow,
   onOpenCreateShow,
+  onDeleteShow,
   onOpenCreateInstance,
   onDeleteInstance,
   onOpenStatsDrawer,
@@ -239,6 +241,19 @@ export function ScheduleSheet({
           >
             <FaPlus aria-hidden="true" /> New Show
           </Button>
+
+          {onDeleteShow && (
+            <Button
+              size="sm"
+              variant="outline-danger"
+              onClick={onDeleteShow}
+              aria-label="Delete show"
+              title="Delete show"
+              className="d-inline-flex align-items-center gap-1"
+            >
+              <FaTrash aria-hidden="true" /> Delete Show
+            </Button>
+          )}
 
           {renderSaveBadge()}
         </div>

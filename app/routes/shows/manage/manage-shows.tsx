@@ -841,6 +841,24 @@ function ManageShow() {
     setBookingHistory((prev) => prev.filter((h) => h.show_instance_id !== instanceId));
   };
 
+  const handleDeleteShow = async () => {
+    if (!show) return;
+    if (!window.confirm(`Are you sure you want to delete "${show.title}"? This will also delete all scheduled dates and lineups.`)) {
+      return;
+    }
+    const { error: deleteError } = await showsService.deleteShow(show.id);
+    if (deleteError) {
+      setError(`Failed to delete show: ${deleteError.message}`);
+      return;
+    }
+    const remaining = allShows.filter((s) => s.id !== show.id);
+    if (remaining.length > 0) {
+      navigate(`/shows/${remaining[0].id}/manage`);
+    } else {
+      navigate('/shows/producing');
+    }
+  };
+
   const handleCreateShow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newShowTitle.trim() || !activeOrg) return;
@@ -941,6 +959,7 @@ function ManageShow() {
           saveState={saveState}
           onSwitchShow={(nextShowId) => navigate(`/shows/${nextShowId}/manage`)}
           onOpenCreateShow={() => setShowCreateShowModal(true)}
+          onDeleteShow={handleDeleteShow}
           onOpenCreateInstance={() => setShowCreateInstanceModal(true)}
           onDeleteInstance={handleDeleteInstance}
           onOpenStatsDrawer={() => setShowStatsDrawer(true)}

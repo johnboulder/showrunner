@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Container, Row, Col, Card, Button, Modal, Form, Alert, Spinner } from 'react-bootstrap';
+import { FaTrash } from 'react-icons/fa';
 import { ProtectedRoute } from '../../components/protected-route';
 import { showsService, type Show } from '~/services/shows-service';
 import { useOrg } from '~/contexts/org-context';
@@ -68,6 +69,23 @@ function ShowsProducing() {
     navigate(`/shows/${showId}/manage`);
   };
 
+  const handleDeleteShow = async (e: React.MouseEvent, show: Show) => {
+    e.stopPropagation();
+    if (!window.confirm(`Are you sure you want to delete "${show.title}"? This will also delete all scheduled dates and lineups.`)) {
+      return;
+    }
+    try {
+      const { error: deleteError } = await showsService.deleteShow(show.id);
+      if (deleteError) {
+        setError(deleteError.message || 'Failed to delete show');
+        return;
+      }
+      setShows((prev) => prev.filter((s) => s.id !== show.id));
+    } catch {
+      setError('Failed to delete show');
+    }
+  };
+
   if (isLoading) {
     return (
       <ProtectedRoute>
@@ -122,10 +140,20 @@ function ShowsProducing() {
                         {show.description}
                       </Card.Text>
                     )}
-                    <div className="mt-auto">
+                    <div className="mt-auto d-flex justify-content-between align-items-center">
                       <small className="text-muted">
                         Created: {new Date(show.created_at).toLocaleDateString()}
                       </small>
+                      <Button
+                        variant="outline-danger"
+                        size="sm"
+                        aria-label={`Delete ${show.title}`}
+                        title={`Delete ${show.title}`}
+                        onClick={(e) => handleDeleteShow(e, show)}
+                        className="d-inline-flex align-items-center gap-1"
+                      >
+                        <FaTrash aria-hidden="true" />
+                      </Button>
                     </div>
                   </Card.Body>
                 </Card>
