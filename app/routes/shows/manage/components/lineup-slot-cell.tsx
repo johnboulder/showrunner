@@ -49,6 +49,7 @@ export interface LineupSlotCellProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onLogConfirmationContact?: () => void;
+  onMultiLinePaste?: (lines: string[]) => void;
   draggableProps?: LineupSlotDraggableProps;
 }
 
@@ -74,6 +75,7 @@ export function LineupSlotCell({
   onMoveUp,
   onMoveDown,
   onLogConfirmationContact,
+  onMultiLinePaste,
   draggableProps,
 }: LineupSlotCellProps) {
   const [isEditingName, setIsEditingName] = useState(false);
@@ -98,6 +100,13 @@ export function LineupSlotCell({
     onSelectPerformer(selection);
   };
 
+  const handleMultiLinePaste = onMultiLinePaste
+    ? (lines: string[]) => {
+        setIsEditingName(false);
+        onMultiLinePaste(lines);
+      }
+    : undefined;
+
   if (!slotPerformersEntry) {
     if (isEditingName) {
       return (
@@ -112,6 +121,7 @@ export function LineupSlotCell({
             autoFocus
             onSelect={handleSelectPerformer}
             onCancel={() => setIsEditingName(false)}
+            onMultiLinePaste={handleMultiLinePaste}
           />
         </div>
       );
@@ -226,6 +236,7 @@ export function LineupSlotCell({
             autoFocus
             onSelect={handleSelectPerformer}
             onCancel={() => setIsEditingName(false)}
+            onMultiLinePaste={handleMultiLinePaste}
           />
         </div>
       ) : (

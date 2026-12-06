@@ -253,4 +253,57 @@ describe('LineupSlotCell', () => {
     await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
     expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
+
+  it('forwards multi-line paste from empty and occupied slots and closes editing mode', async () => {
+    const user = userEvent.setup();
+    const onMultiLinePaste = jest.fn();
+
+    const { rerender } = render(
+      <LineupSlotCell
+        slotPerformersEntry={null}
+        isAddPrompt={true}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+        onMultiLinePaste={onMultiLinePaste}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /\+ Add performer/i }));
+    fireEvent.paste(screen.getByRole('combobox'), {
+      clipboardData: { getData: () => 'Alice\nBob' },
+    });
+    expect(onMultiLinePaste).toHaveBeenCalledWith(['Alice', 'Bob']);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    onMultiLinePaste.mockClear();
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={makeSlot()}
+        slotIndex={0}
+        canReorder={false}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+        onMultiLinePaste={onMultiLinePaste}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Claire Sundbye' }));
+    fireEvent.paste(screen.getByRole('combobox'), {
+      clipboardData: { getData: () => 'Dana\nEli' },
+    });
+    expect(onMultiLinePaste).toHaveBeenCalledWith(['Dana', 'Eli']);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
 });

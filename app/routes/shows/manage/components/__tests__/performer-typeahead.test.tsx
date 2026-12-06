@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PerformerTypeahead } from '../performer-typeahead';
 import type { PerformerProfile } from '~/services/performer-service';
@@ -187,5 +187,47 @@ describe('PerformerTypeahead', () => {
     await user.click(option);
     await user.keyboard('{Enter}');
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('intercepts multi-line paste with >1 non-empty lines and ignores single-line paste', () => {
+    const onMultiLinePaste = jest.fn();
+    render(
+      <PerformerTypeahead
+        performers={performers}
+        statsMap={statsMap}
+        activePerformerIdsOnDate={new Set()}
+        autoFocus
+        onSelect={jest.fn()}
+        onCancel={jest.fn()}
+        onMultiLinePaste={onMultiLinePaste}
+      />
+    );
+
+    const input = screen.getByRole('combobox');
+
+    // Single-line paste
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'Alice' },
+    });
+    expect(onMultiLinePaste).not.toHaveBeenCalled();
+
+    // Multi-line with only 1 non-empty line
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'Alice\n\n' },
+    });
+    expect(onMultiLinePaste).not.toHaveBeenCalled();
+
+    // Multi-line with LF and blank lines
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'Alice\n\nBob\n  Charlie  \n' },
+    });
+    expect(onMultiLinePaste).toHaveBeenCalledWith(['Alice', 'Bob', 'Charlie']);
+
+    // Multi-line with CRLF
+    onMultiLinePaste.mockClear();
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'Alice\r\nBob\r\n' },
+    });
+    expect(onMultiLinePaste).toHaveBeenCalledWith(['Alice', 'Bob']);
   });
 });

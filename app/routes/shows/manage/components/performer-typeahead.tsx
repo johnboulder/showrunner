@@ -17,6 +17,7 @@ export interface PerformerTypeaheadProps {
   autoFocus?: boolean;
   onSelect: (selection: PerformerTypeaheadSelection) => void;
   onCancel: () => void;
+  onMultiLinePaste?: (lines: string[]) => void;
 }
 
 type TypeaheadItem =
@@ -40,6 +41,7 @@ export function PerformerTypeahead({
   autoFocus = true,
   onSelect,
   onCancel,
+  onMultiLinePaste,
 }: PerformerTypeaheadProps) {
   const [query, setQuery] = useState(initialValue);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -150,6 +152,19 @@ export function PerformerTypeahead({
     }
   };
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (!onMultiLinePaste) return;
+    const text = e.clipboardData.getData('text/plain');
+    const lines = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    if (lines.length > 1) {
+      e.preventDefault();
+      onMultiLinePaste(lines);
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -183,6 +198,7 @@ export function PerformerTypeahead({
         value={query}
         placeholder={placeholder}
         onChange={(e) => setQuery(e.target.value)}
+        onPaste={handlePaste}
         onKeyDown={handleKeyDown}
         onBlur={onCancel}
       />
