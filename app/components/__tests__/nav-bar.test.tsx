@@ -233,7 +233,7 @@ describe('NavBar Component', () => {
         );
 
         const brandLink = screen.getByRole('link', { name: 'Showrunner' });
-        expect(brandLink).toHaveAttribute('href', '/shows');
+        expect(brandLink).toHaveAttribute('href', '/shows/producing');
       });
 
       it('should handle user with no email gracefully', () => {
@@ -804,7 +804,7 @@ describe('NavBar Component', () => {
       );
 
       const showsLink = screen.getByText('Shows');
-      expect(showsLink.closest('a')).toHaveAttribute('href', '/shows');
+      expect(showsLink.closest('a')).toHaveAttribute('href', '/shows/producing');
     });
   });
 });

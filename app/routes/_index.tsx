@@ -1,9 +1,12 @@
 import { Container, Row, Col, Button } from 'react-bootstrap';
 import { useAuth } from '../contexts/supabase-auth-context';
+import { useRole } from '../contexts/role-context';
+import { getShowsNavTarget } from '../utils/shows-nav';
 import { Navigate, useNavigate } from 'react-router';
 
 export default function Home() {
   const { isAuthenticated, isLoading, isRecoverySession } = useAuth();
+  const { isProducer, isPerformer } = useRole();
   const navigate = useNavigate();
 
   const handleSignIn = () => {
@@ -24,7 +27,7 @@ export default function Home() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/shows" replace />;
+    return <Navigate to={getShowsNavTarget(isProducer, isPerformer)} replace />;
   }
 
   return (

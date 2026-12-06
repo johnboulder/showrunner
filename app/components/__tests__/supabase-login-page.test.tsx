@@ -26,6 +26,11 @@ jest.mock('../../contexts/supabase-auth-context', () => ({
   }),
 }));
 
+let mockRole = { isProducer: true, isPerformer: false };
+jest.mock('../../contexts/role-context', () => ({
+  useRole: () => mockRole,
+}));
+
 import { SupabaseLoginPage } from '../supabase-login-page';
 
 const createDeferred = <T,>() => {
@@ -38,13 +43,22 @@ describe('SupabaseLoginPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsAuthenticated = false;
+    mockRole = { isProducer: true, isPerformer: false };
   });
 
-  it('redirects to /shows when already authenticated', () => {
+  it('redirects to /shows/producing when already authenticated', () => {
     mockIsAuthenticated = true;
     render(<SupabaseLoginPage />);
     const nav = screen.getByTestId('navigate');
-    expect(nav).toHaveAttribute('data-to', '/shows');
+    expect(nav).toHaveAttribute('data-to', '/shows/producing');
+  });
+
+  it('redirects to /shows/performing when already authenticated as performer-only', () => {
+    mockIsAuthenticated = true;
+    mockRole = { isProducer: false, isPerformer: true };
+    render(<SupabaseLoginPage />);
+    const nav = screen.getByTestId('navigate');
+    expect(nav).toHaveAttribute('data-to', '/shows/performing');
   });
 
   it('signs in successfully and shows loading state during submission', async () => {

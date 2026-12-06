@@ -23,6 +23,11 @@ jest.mock('../../contexts/supabase-auth-context', () => ({
   useAuth: () => mockAuth,
 }));
 
+let mockRole = { isProducer: true, isPerformer: false };
+jest.mock('../../contexts/role-context', () => ({
+  useRole: () => mockRole,
+}));
+
 const mockNavigate = jest.fn();
 jest.mock('react-router', () => ({
   ...jest.requireActual('react-router'),
@@ -36,7 +41,8 @@ const TestWrapper: React.FC<{ children: React.ReactNode; initialPath?: string }>
   <MemoryRouter initialEntries={[initialPath]}>
     <Routes>
       <Route path="/" element={children} />
-      <Route path="/shows" element={<div data-testid="shows-redirect-target">Shows Page</div>} />
+      <Route path="/shows/producing" element={<div data-testid="shows-producing-target">Shows Producing</div>} />
+      <Route path="/shows/performing" element={<div data-testid="shows-performing-target">Shows Performing</div>} />
     </Routes>
   </MemoryRouter>
 );
@@ -48,6 +54,7 @@ describe('Home Route', () => {
     mockAuth.isLoading = false;
     mockAuth.isRecoverySession = false;
     mockAuth.user = null;
+    mockRole = { isProducer: true, isPerformer: false };
   });
 
   describe('Unauthenticated State', () => {
@@ -91,7 +98,7 @@ describe('Home Route', () => {
   });
 
   describe('Authenticated State', () => {
-    it('redirects authenticated users straight to /shows', () => {
+    it('redirects authenticated producer users straight to /shows/producing', () => {
       mockAuth.isAuthenticated = true;
 
       render(
@@ -100,8 +107,21 @@ describe('Home Route', () => {
         </TestWrapper>
       );
 
-      expect(screen.getByTestId('shows-redirect-target')).toBeInTheDocument();
+      expect(screen.getByTestId('shows-producing-target')).toBeInTheDocument();
       expect(screen.queryByText('Sign In to Get Started')).not.toBeInTheDocument();
+    });
+
+    it('redirects authenticated performer-only users straight to /shows/performing', () => {
+      mockAuth.isAuthenticated = true;
+      mockRole = { isProducer: false, isPerformer: true };
+
+      render(
+        <TestWrapper>
+          <Home />
+        </TestWrapper>
+      );
+
+      expect(screen.getByTestId('shows-performing-target')).toBeInTheDocument();
     });
   });
 

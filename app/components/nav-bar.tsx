@@ -2,14 +2,9 @@ import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootst
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../contexts/supabase-auth-context';
 import { useRole, PERMISSIONS } from '../contexts/role-context';
+import { getShowsNavTarget } from '../utils/shows-nav';
 import { OrgSwitcher } from './org-switcher';
 import React from 'react';
-
-const getShowsNavTarget = (isProducer: boolean, isPerformer: boolean): string => {
-  if (isProducer && !isPerformer) return '/shows/producing';
-  if (isPerformer && !isProducer) return '/shows/performing';
-  return '/shows';
-};
 
 export function NavBar() {
   const location = useLocation();
@@ -57,7 +52,11 @@ export function NavBar() {
   return (
     <Navbar bg="dark" variant="dark" expand="lg" className="mb-4" expanded={expanded} onToggle={handleToggle}>
       <Container>
-        <Navbar.Brand as={Link} to={isAuthenticated ? '/shows' : '/'} onClick={closeMenu}>
+        <Navbar.Brand
+          as={Link}
+          to={isAuthenticated ? getShowsNavTarget(isProducer, isPerformer) : '/'}
+          onClick={closeMenu}
+        >
           Showrunner
         </Navbar.Brand>
         <Navbar.Toggle aria-controls="basic-navbar-nav" data-testid="navbar-toggle" aria-label="Toggle navigation" />

@@ -62,7 +62,7 @@ export default function AuthCallback() {
           } else {
             // Redirect to main application
             console.log('Regular session set successfully, redirecting to shows');
-            navigate('/shows');
+            navigate('/shows/producing');
           }
         } else {
           // No valid tokens found, redirect to login

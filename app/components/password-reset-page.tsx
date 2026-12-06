@@ -92,7 +92,7 @@ export const PasswordResetPage: React.FC = () => {
           // Navigate to shows after completing recovery (skip during tests to avoid timeouts)
           if (process.env.NODE_ENV !== 'test') {
             setTimeout(() => {
-              window.location.href = buildAppPath('/shows');
+              window.location.href = buildAppPath('/shows/producing');
             }, 2000); // Give time to show success message
           }
         }

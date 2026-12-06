@@ -199,7 +199,7 @@ describe('Auth Routes', () => {
         );
 
         await waitFor(() => {
-          expect(mockNavigate).toHaveBeenCalledWith('/shows');
+          expect(mockNavigate).toHaveBeenCalledWith('/shows/producing');
         });
       });
 

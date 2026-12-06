@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Form, Button, Container, Row, Col, Card, Alert, Spinner, Modal } from 'react-bootstrap';
 import { useAuth } from '~/contexts/supabase-auth-context';
+import { useRole } from '~/contexts/role-context';
+import { getShowsNavTarget } from '~/utils/shows-nav';
 import { Navigate } from 'react-router';
 
 export const SupabaseLoginPage: React.FC = () => {
@@ -15,10 +17,11 @@ export const SupabaseLoginPage: React.FC = () => {
   const [isResetting, setIsResetting] = useState(false);
 
   const { signIn, signUp, resetPassword, isAuthenticated } = useAuth();
+  const { isProducer, isPerformer } = useRole();
 
   // Redirect if already authenticated
   if (isAuthenticated) {
-    return <Navigate to="/shows" replace />;
+    return <Navigate to={getShowsNavTarget(isProducer, isPerformer)} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
