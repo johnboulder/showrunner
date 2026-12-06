@@ -105,9 +105,8 @@ describe('AdminUserManagement route', () => {
     expect(screen.getByText('admin@example.com')).toBeInTheDocument();
   });
 
-  it('falls back to demo users and shows error when roleService and supabase fail', async () => {
+  it('shows error and empty state when roleService fails', async () => {
     mockGetUsersByRole.mockRejectedValueOnce(new Error('role service down'));
-    (mockSupabase.auth.admin.listUsers as jest.Mock).mockResolvedValueOnce({ data: null, error: { message: 'No admin privileges' } });
 
     render(
       <TestWrapper>
@@ -115,12 +114,8 @@ describe('AdminUserManagement route', () => {
       </TestWrapper>
     );
 
-    // Error alert and demo users appear
-    expect(await screen.findByRole('alert')).toHaveTextContent('No admin privileges');
-    expect(screen.getByText('admin@example.com')).toBeInTheDocument();
-    expect(screen.getByText('moderator@example.com')).toBeInTheDocument();
-    expect(screen.getByText('producer@example.com')).toBeInTheDocument();
-    expect(screen.getByText('performer@example.com')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('role service down');
+    expect(screen.getByText('No users found')).toBeInTheDocument();
   });
 
   it('refresh button triggers refetch', async () => {
@@ -143,11 +138,11 @@ describe('AdminUserManagement route', () => {
 
   it('opens role modal for a user, loads audit entries, assigns role successfully, updates UI and closes modal', async () => {
     mockGetUsersByRole.mockResolvedValueOnce({
-      data: [makeRoleUser('1', 'user1@example.com', 'producer')],
+      data: [makeRoleUser('1', 'user1@example.com', 'performer')],
       error: null,
     });
     mockGetRoleHistory.mockResolvedValueOnce({ data: [
-      { id: 'e1', userId: '1', oldRole: 'producer', newRole: 'moderator', changedBy: 'admin@example.com', changedAt: new Date('2025-10-12T12:00:00Z'), reason: 'promotion', ipAddress: '127.0.0.1' },
+      { id: 'e1', userId: '1', oldRole: 'performer', newRole: 'moderator', changedBy: 'admin@example.com', changedAt: new Date('2025-10-12T12:00:00Z'), reason: 'promotion', ipAddress: '127.0.0.1' },
     ], error: null });
     mockAssignRole.mockResolvedValueOnce({ success: true });
 
@@ -163,7 +158,7 @@ describe('AdminUserManagement route', () => {
 
     // Modal fields
     expect(await screen.findByText('Change User Role')).toBeInTheDocument();
-    const select = screen.getByDisplayValue('Producer');
+    const select = screen.getByDisplayValue('Performer');
     const notes = screen.getByPlaceholderText('Reason for role change...');
 
     // Assign Role button disabled when no change
@@ -188,7 +183,7 @@ describe('AdminUserManagement route', () => {
 
   it('shows error when assigning role fails and keeps modal open', async () => {
     mockGetUsersByRole.mockResolvedValueOnce({
-      data: [makeRoleUser('1', 'user1@example.com', 'producer')],
+      data: [makeRoleUser('1', 'user1@example.com', 'performer')],
       error: null,
     });
     mockGetRoleHistory.mockResolvedValueOnce({ data: [], error: null });
@@ -204,7 +199,7 @@ describe('AdminUserManagement route', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change Role' }));
 
     expect(await screen.findByText('Change User Role')).toBeInTheDocument();
-    const select = screen.getByDisplayValue('Producer');
+    const select = screen.getByDisplayValue('Performer');
     await userEvent.selectOptions(select, 'Admin');
 
     await userEvent.click(screen.getByRole('button', { name: 'Assign Role' }));

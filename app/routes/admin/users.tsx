@@ -17,8 +17,7 @@ import {
 } from 'react-bootstrap';
 import { ProtectedRoute } from '../../components/protected-route';
 import { useRole, PERMISSIONS, type Role } from '../../contexts/role-context';
-import { supabase } from '../../config/supabase';
-import { roleService, type UserWithRole, type RoleAuditEntry } from '../../services/role-service';
+import { roleService, type RoleAuditEntry } from '../../services/role-service';
 
 interface User {
   id: string;
@@ -38,7 +37,7 @@ const AdminUserManagement: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  const [newRole, setNewRole] = useState<Role>('producer');
+  const [newRole, setNewRole] = useState<Role>('performer');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -48,7 +47,7 @@ const AdminUserManagement: React.FC = () => {
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
 
-  const roles: Role[] = ['admin', 'moderator', 'producer', 'performer'];
+  const roles: Role[] = ['admin', 'moderator', 'performer'];
 
   const getRoleColor = (role: Role): string => {
     const colors = {
@@ -93,86 +92,24 @@ const AdminUserManagement: React.FC = () => {
     try {
       setLoading(true);
       setError('');
-      
-      // Try to fetch users with roles from our role service
-      try {
-        const response = await roleService.getUsersByRole();
-        if (response.error) {
-          throw new Error(response.error.message || 'Failed to fetch users');
-        }
-        
-        const formattedUsers: User[] = response.data.map(user => ({
-          id: user.id,
-          email: user.email,
-          created_at: user.createdAt.toISOString(),
-          last_sign_in_at: undefined, // Not available from getUsersByRole
-          role: user.role
-        }));
-        setUsers(formattedUsers);
-        return;
-      } catch (roleServiceError) {
-        console.log('Role service unavailable, falling back to auth users:', roleServiceError);
-      }
-      
-      // Fallback: Fetch users from auth.users (admin only)
-      const { data: authUsers, error: authError } = await supabase.auth.admin.listUsers();
-      
-      if (authError) {
-        throw new Error(`Failed to fetch users: ${authError.message}`);
+
+      const response = await roleService.getUsersByRole();
+      if (response.error) {
+        throw new Error(response.error.message || 'Failed to fetch users');
       }
 
-      // Get roles for each user individually
-      const usersWithRoles: User[] = await Promise.all(
-        authUsers.users.map(async (user) => {
-          let userRole: Role = 'producer'; // Default
-          try {
-            userRole = await roleService.getUserRole(user.id);
-          } catch (err) {
-            console.log(`Could not get role for user ${user.id}, using default`);
-          }
-          
-          return {
-            id: user.id,
-            email: user.email || 'No email',
-            created_at: user.created_at,
-            last_sign_in_at: user.last_sign_in_at,
-            role: userRole
-          };
-        })
-      );
-
-      setUsers(usersWithRoles);
+      const formattedUsers: User[] = response.data.map(user => ({
+        id: user.id,
+        email: user.email,
+        created_at: user.createdAt.toISOString(),
+        last_sign_in_at: user.lastLoginAt ? user.lastLoginAt.toISOString() : undefined,
+        role: user.role
+      }));
+      setUsers(formattedUsers);
     } catch (err) {
       console.error('Error fetching users:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch users');
-      
-      // For demo purposes, show sample data if real data fails
-      setUsers([
-        {
-          id: '1',
-          email: 'admin@example.com',
-          created_at: new Date().toISOString(),
-          role: 'admin'
-        },
-        {
-          id: '2', 
-          email: 'moderator@example.com',
-          created_at: new Date().toISOString(),
-          role: 'moderator'
-        },
-        {
-          id: '3',
-          email: 'producer@example.com', 
-          created_at: new Date().toISOString(),
-          role: 'producer'
-        },
-        {
-          id: '4',
-          email: 'performer@example.com',
-          created_at: new Date().toISOString(), 
-          role: 'performer'
-        }
-      ]);
+      setUsers([]);
     } finally {
       setLoading(false);
     }
@@ -211,7 +148,7 @@ const AdminUserManagement: React.FC = () => {
 
   const openRoleModal = (user: User) => {
     setSelectedUser(user);
-    setNewRole(user.role || 'producer');
+    setNewRole(user.role || 'performer');
     setNotes('');
     setError('');
     setSuccess('');
@@ -314,15 +251,22 @@ const AdminUserManagement: React.FC = () => {
                     </thead>
                     <tbody>
                       {filteredUsers.map(user => (
-                        <tr key={user.id}>
+                        <tr
+                          key={user.id}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => {
+                            fetchAuditEntries(user.id);
+                            setActiveTab('audit');
+                          }}
+                        >
                           <td>
                             {user.email}
                             <br />
                             <small className="text-muted">{user.id}</small>
                           </td>
                           <td>
-                            <Badge bg={getRoleColor(user.role || 'producer')}>
-                              {(user.role || 'producer').toUpperCase()}
+                            <Badge bg={getRoleColor(user.role || 'performer')}>
+                              {(user.role || 'performer').toUpperCase()}
                             </Badge>
                           </td>
                           <td>
@@ -338,7 +282,10 @@ const AdminUserManagement: React.FC = () => {
                             <Button
                               size="sm"
                               variant="outline-primary"
-                              onClick={() => openRoleModal(user)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openRoleModal(user);
+                              }}
                             >
                               Change Role
                             </Button>

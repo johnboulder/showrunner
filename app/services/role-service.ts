@@ -316,30 +316,19 @@ export class RoleService {
     }
 
     try {
-      let query = supabase
-        .from('user_roles')
-        .select(`
-          user_id,
-          role,
-          assigned_at,
-          auth.users!inner(email, created_at)
-        `)
-        .eq('is_active', true);
-
-      if (role) {
-        query = query.eq('role', role);
-      }
-
-      const { data, error } = await query;
+      const { data, error } = await this.supabaseClient.rpc('get_admin_users');
 
       if (error) return { data: [], error };
 
-      const users: UserWithRole[] = data.map((item: any) => ({
-        id: item.user_id,
-        email: item.auth.users.email,
-        role: item.role as Role,
-        createdAt: new Date(item.auth.users.created_at)
-      }));
+      const users: UserWithRole[] = (data || [])
+        .map((item: any) => ({
+          id: item.user_id,
+          email: item.email || 'No email',
+          role: (item.role || 'performer') as Role,
+          createdAt: new Date(item.created_at),
+          lastLoginAt: item.last_sign_in_at ? new Date(item.last_sign_in_at) : undefined,
+        }))
+        .filter((u: UserWithRole) => !role || u.role === role);
 
       return { data: users, error: null };
     } catch (err) {
