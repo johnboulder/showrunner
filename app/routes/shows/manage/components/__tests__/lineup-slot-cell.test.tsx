@@ -307,10 +307,7 @@ describe('LineupSlotCell', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
-  it('copies booking message and respects readOnly mode', async () => {
-    const user = userEvent.setup();
-    const onCopyBookingMessage = jest.fn().mockResolvedValue(true);
-
+  it('respects readOnly mode and does not render per-cell booking copy button', () => {
     render(
       <LineupSlotCell
         slotPerformersEntry={makeSlot()}
@@ -324,7 +321,6 @@ describe('LineupSlotCell', () => {
         onTimeChange={jest.fn()}
         onRemove={jest.fn()}
         onLogConfirmationContact={jest.fn()}
-        onCopyBookingMessage={onCopyBookingMessage}
         readOnly={true}
       />
     );
@@ -334,10 +330,85 @@ describe('LineupSlotCell', () => {
     expect(screen.getByRole('button', { name: /Stage time 10m/i })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Remove Claire Sundbye/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Log confirmation sent/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copy booking message/i })).not.toBeInTheDocument();
+  });
 
-    const copyBtn = screen.getByRole('button', { name: 'Copy booking message for Claire Sundbye' });
-    expect(copyBtn).toBeEnabled();
-    await user.click(copyBtn);
-    expect(onCopyBookingMessage).toHaveBeenCalledTimes(1);
+  it('supports drop target events and is-drag-over class on empty slot cells unless readOnly', () => {
+    const onDragOver = jest.fn();
+    const onDragLeave = jest.fn();
+    const onDrop = jest.fn();
+
+    const { rerender } = render(
+      <LineupSlotCell
+        slotPerformersEntry={null}
+        slotIndex={0}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+        draggableProps={{
+          draggable: false,
+          isDragOver: true,
+          onDragStart: jest.fn(),
+          onDragOver,
+          onDragLeave,
+          onDrop,
+          onDragEnd: jest.fn(),
+        }}
+      />
+    );
+
+    const emptyCell = screen.getByTestId('lineup-slot-cell-0');
+    expect(emptyCell).toHaveClass('is-drag-over');
+
+    fireEvent.dragOver(emptyCell);
+    fireEvent.dragLeave(emptyCell);
+    fireEvent.drop(emptyCell);
+
+    expect(onDragOver).toHaveBeenCalledTimes(1);
+    expect(onDragLeave).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+
+    onDragOver.mockClear();
+    onDragLeave.mockClear();
+    onDrop.mockClear();
+
+    rerender(
+      <LineupSlotCell
+        slotPerformersEntry={null}
+        slotIndex={0}
+        canReorder={true}
+        performersCatalog={catalog}
+        statsMap={new Map()}
+        activePerformerIdsOnDate={new Set()}
+        onSelectPerformer={jest.fn()}
+        onStatusChange={jest.fn()}
+        onTimeChange={jest.fn()}
+        onRemove={jest.fn()}
+        readOnly={true}
+        draggableProps={{
+          draggable: false,
+          isDragOver: true,
+          onDragStart: jest.fn(),
+          onDragOver,
+          onDragLeave,
+          onDrop,
+          onDragEnd: jest.fn(),
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('lineup-slot-cell-0')).not.toHaveClass('is-drag-over');
+    fireEvent.dragOver(screen.getByTestId('lineup-slot-cell-0'));
+    fireEvent.dragLeave(screen.getByTestId('lineup-slot-cell-0'));
+    fireEvent.drop(screen.getByTestId('lineup-slot-cell-0'));
+
+    expect(onDragOver).not.toHaveBeenCalled();
+    expect(onDragLeave).not.toHaveBeenCalled();
+    expect(onDrop).not.toHaveBeenCalled();
   });
 });

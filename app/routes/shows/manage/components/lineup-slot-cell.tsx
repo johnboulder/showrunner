@@ -7,7 +7,6 @@ import {
   FaExclamationTriangle,
   FaTimes,
   FaEnvelope,
-  FaCopy,
 } from 'react-icons/fa';
 import type { ShowInstancePerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
@@ -51,7 +50,6 @@ export interface LineupSlotCellProps {
   onMoveDown?: () => void;
   onLogConfirmationContact?: () => void;
   onMultiLinePaste?: (lines: string[]) => void;
-  onCopyBookingMessage?: () => Promise<boolean | void> | boolean | void;
   readOnly?: boolean;
   draggableProps?: LineupSlotDraggableProps;
 }
@@ -79,13 +77,11 @@ export function LineupSlotCell({
   onMoveDown,
   onLogConfirmationContact,
   onMultiLinePaste,
-  onCopyBookingMessage,
   readOnly = false,
   draggableProps,
 }: LineupSlotCellProps) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [isEditingTime, setIsEditingTime] = useState(false);
-  const [copiedBooking, setCopiedBooking] = useState(false);
   const savedTime = slotPerformersEntry?.performance_time ?? DEFAULT_PERFORMANCE_TIME;
   const [draftTime, setDraftTime] = useState(savedTime);
   const timeInputRef = useRef<HTMLInputElement>(null);
@@ -135,8 +131,11 @@ export function LineupSlotCell({
 
     return (
       <div
-        className="lineup-slot-cell lineup-slot-empty"
+        className={`lineup-slot-cell lineup-slot-empty${!readOnly && draggableProps?.isDragOver ? ' is-drag-over' : ''}`}
         data-testid={`lineup-slot-cell-${slotIndex}`}
+        onDragOver={readOnly ? undefined : draggableProps?.onDragOver}
+        onDragLeave={readOnly ? undefined : draggableProps?.onDragLeave}
+        onDrop={readOnly ? undefined : draggableProps?.onDrop}
       >
         <button
           type="button"
@@ -293,24 +292,6 @@ export function LineupSlotCell({
               onClick={() => !readOnly && setIsEditingTime(true)}
             >
               {isDropped ? '0m' : savedTime}
-            </button>
-          )}
-
-          {onCopyBookingMessage && (
-            <button
-              type="button"
-              className={`slot-action-btn${copiedBooking ? ' text-success' : ''}`}
-              aria-label={`Copy booking message for ${stageName}`}
-              title="Copy booking message"
-              onClick={async () => {
-                const res = await onCopyBookingMessage();
-                if (res !== false) {
-                  setCopiedBooking(true);
-                  setTimeout(() => setCopiedBooking(false), 2000);
-                }
-              }}
-            >
-              {copiedBooking ? <FaCheck aria-hidden="true" /> : <FaCopy aria-hidden="true" />}
             </button>
           )}
 
