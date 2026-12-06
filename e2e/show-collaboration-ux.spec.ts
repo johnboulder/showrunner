@@ -30,9 +30,10 @@ test.describe('Show Collaboration, Inline Dates, Fuzzy Match & Booking Messages'
   const showTitle = `E2E Collab Show ${suffix}`;
   const inlinePerf1 = `E2E Inline One ${suffix}`;
   const inlinePerf2 = `E2E Inline Two ${suffix}`;
-  const fuzzyTarget = `E2E Johnathon ${suffix}`;
-  const fuzzyTypo = `E2E Jonathon ${suffix}`;
-  const editedName = `E2E Johnathon Edited ${suffix}`;
+  const shortId = String(suffix).slice(-4);
+  const fuzzyTarget = `Zebra Finch ${shortId}`;
+  const fuzzyTypo = `Zebra Fnch ${shortId}`;
+  const editedName = `Zebra Finch Edited ${shortId}`;
 
   test.afterAll(async () => {
     if (!supabaseUrl || !supabaseKey) return;
@@ -133,7 +134,7 @@ test.describe('Show Collaboration, Inline Dates, Fuzzy Match & Booking Messages'
     await typeahead2.fill(fuzzyTypo);
     await typeahead2.press('Enter');
     await expect(page.getByText('Confirm Performer Match')).toBeVisible({ timeout: 10000 });
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10000 });
     await expect(page.getByText(fuzzyTypo)).toHaveCount(0);
 
@@ -152,7 +153,7 @@ test.describe('Show Collaboration, Inline Dates, Fuzzy Match & Booking Messages'
 
     // 7. Share Show modal opens for creator
     await page.getByRole('button', { name: /share show/i }).click();
-    await expect(page.getByText(`Share "${showTitle}"`)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('dialog').getByText(new RegExp(`Share.*${showTitle}`))).toBeVisible({ timeout: 10000 });
     await page.getByRole('button', { name: 'Done' }).click();
 
     // Cleanup show via Archive -> Permanent Delete
