@@ -143,16 +143,21 @@ test.describe('Show Full Lifecycle (Create -> Manage -> Delete)', () => {
     await expect(page.getByText(performerOne)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(backupOne)).toBeVisible();
 
-    // 9. Delete the show from the Manage Show toolbar
+    // 9. Archive the show from the Manage Show toolbar, then permanently delete from Archived Shows
     page.once('dialog', (dialog) => dialog.accept());
-    await page.getByRole('button', { name: /^delete show$/i }).click();
+    await page.getByRole('button', { name: /^archive show$/i }).click();
     await page.waitForURL(/\/shows(\/producing|\/[^/]+\/manage)/, { timeout: 10000 });
 
     await page.goto('/shows/producing');
     await expect(page.getByText(mainShowTitle)).toHaveCount(0, { timeout: 10000 });
+    await page.getByText('Archived Shows').click();
+    await expect(page.getByText(mainShowTitle)).toBeVisible({ timeout: 10000 });
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: `Delete ${mainShowTitle}` }).click();
+    await expect(page.getByText(mainShowTitle)).toHaveCount(0, { timeout: 10000 });
   });
 
-  test('should create a show and delete it from the My Shows card button', async ({ page }) => {
+  test('should create a show, archive it from My Shows card, and delete permanently from Archived Shows', async ({ page }) => {
     await login(page);
     await page.goto('/shows/producing');
 
@@ -163,16 +168,24 @@ test.describe('Show Full Lifecycle (Create -> Manage -> Delete)', () => {
 
     // Dismissing confirmation keeps the show and does not navigate
     page.once('dialog', (dialog) => dialog.dismiss());
-    await page.getByRole('button', { name: `Delete ${cardDeleteShowTitle}` }).click();
+    await page.getByRole('button', { name: `Archive ${cardDeleteShowTitle}` }).click();
     await expect(page).toHaveURL(/\/shows\/producing/);
     await expect(page.getByText(cardDeleteShowTitle)).toBeVisible();
 
-    // Accepting confirmation deletes the show
+    // Accepting confirmation archives the show
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: `Archive ${cardDeleteShowTitle}` }).click();
+    await expect(page.getByText(cardDeleteShowTitle)).toHaveCount(0, { timeout: 10000 });
+
+    // Switch to Archived Shows and permanently delete
+    await page.getByText('Archived Shows').click();
+    await expect(page.getByText(cardDeleteShowTitle)).toBeVisible({ timeout: 10000 });
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: `Delete ${cardDeleteShowTitle}` }).click();
     await expect(page.getByText(cardDeleteShowTitle)).toHaveCount(0, { timeout: 10000 });
 
     await page.reload();
+    await page.getByText('Archived Shows').click();
     await expect(page.getByText(cardDeleteShowTitle)).toHaveCount(0, { timeout: 10000 });
   });
 });

@@ -74,46 +74,36 @@ test.describe('Shows Navigation & Org Integration', () => {
     }
   });
 
-  test('should display shows landing page with Producing and Performing cards', async ({ page }) => {
+  test('should land directly on /shows/producing after login', async ({ page }) => {
     await login(page);
-    await page.goto('/shows');
-
-    await expect(page.getByRole('heading', { name: /^shows$/i }))
-      .toBeVisible({ timeout: 10000 });
-
-    // Both cards should be visible
-    await expect(page.getByText(/manage shows you produce/i)).toBeVisible();
-    await expect(page.getByText(/view shows you.*performing in/i)).toBeVisible();
-
-    // Both navigation links should be present
-    const producingLink = page.getByRole('link', { name: /^producing$/i });
-    const performingLink = page.getByRole('link', { name: /^performing$/i });
-    await expect(producingLink).toBeVisible();
-    await expect(performingLink).toBeVisible();
-  });
-
-  test('should navigate from landing to producing page', async ({ page }) => {
-    await login(page);
-    await page.goto('/shows');
-
-    await expect(page.getByRole('heading', { name: /^shows$/i }))
-      .toBeVisible({ timeout: 10000 });
-
-    await page.getByRole('link', { name: /^producing$/i }).click();
     await page.waitForURL('/shows/producing', { timeout: 10000 });
-
     await expect(page.getByRole('heading', { name: /my shows/i }))
       .toBeVisible({ timeout: 10000 });
   });
 
-  test('should navigate from landing to performing page', async ({ page }) => {
+  test('should redirect /shows and / directly to /shows/producing when authenticated', async ({ page }) => {
     await login(page);
-    await page.goto('/shows');
 
-    await expect(page.getByRole('heading', { name: /^shows$/i }))
+    await page.goto('/shows');
+    await page.waitForURL('/shows/producing', { timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /my shows/i }))
       .toBeVisible({ timeout: 10000 });
 
-    await page.getByRole('link', { name: /^performing$/i }).click();
+    await page.goto('/');
+    await page.waitForURL('/shows/producing', { timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /my shows/i }))
+      .toBeVisible({ timeout: 10000 });
+  });
+
+  test('should navigate to performing via Shows dropdown', async ({ page }) => {
+    await login(page);
+
+    const showsDropdown = page.locator('#shows-nav-dropdown');
+    await expect(showsDropdown).toBeVisible({ timeout: 10000 });
+    await showsDropdown.click();
+
+    const dropdownMenu = page.locator('[aria-labelledby="shows-nav-dropdown"]');
+    await dropdownMenu.getByRole('link', { name: /^performing$/i }).click();
     await page.waitForURL('/shows/performing', { timeout: 10000 });
 
     await expect(page.getByRole('heading', { name: /performing/i }))
