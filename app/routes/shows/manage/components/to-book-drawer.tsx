@@ -67,6 +67,7 @@ export function ToBookDrawer({
             statsMap={statsMap}
             activePerformerIdsOnDate={existingIds}
             placeholder="Add performer to book..."
+            openOnFocus
             onSelect={onAddPerformer}
           />
         </div>

@@ -16,8 +16,9 @@ export interface PerformerTypeaheadProps {
   placeholder?: string;
   autoFocus?: boolean;
   onSelect: (selection: PerformerTypeaheadSelection) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   onMultiLinePaste?: (lines: string[]) => void;
+  openOnFocus?: boolean;
 }
 
 type TypeaheadItem =
@@ -42,9 +43,11 @@ export function PerformerTypeahead({
   onSelect,
   onCancel,
   onMultiLinePaste,
+  openOnFocus = false,
 }: PerformerTypeaheadProps) {
   const [query, setQuery] = useState(initialValue);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [isMenuOpen, setIsMenuOpen] = useState(!openOnFocus);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = useId();
@@ -108,8 +111,10 @@ export function PerformerTypeahead({
     setHighlightedIndex(0);
   }, [normalizedQuery, items.length]);
 
+  const showMenu = items.length > 0 && (!openOnFocus || isMenuOpen);
+
   useLayoutEffect(() => {
-    if (items.length === 0) {
+    if (!showMenu) {
       setMenuStyle(null);
       return;
     }
@@ -141,7 +146,7 @@ export function PerformerTypeahead({
       window.removeEventListener('scroll', updatePosition, true);
       window.removeEventListener('resize', updatePosition);
     };
-  }, [items.length]);
+  }, [showMenu, items.length]);
 
   const commitItem = (item: TypeaheadItem | undefined) => {
     if (!item || item.disabled) return;
@@ -149,6 +154,11 @@ export function PerformerTypeahead({
       onSelect({ type: 'existing', performer: item.performer });
     } else {
       onSelect({ type: 'new', stageName: item.stageName });
+    }
+    if (openOnFocus) {
+      setQuery('');
+      setIsMenuOpen(false);
+      inputRef.current?.blur();
     }
   };
 
@@ -181,7 +191,11 @@ export function PerformerTypeahead({
       commitItem(items[highlightedIndex]);
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      onCancel();
+      if (openOnFocus) {
+        setIsMenuOpen(false);
+        inputRef.current?.blur();
+      }
+      onCancel?.();
     }
   };
 
@@ -192,17 +206,32 @@ export function PerformerTypeahead({
         type="text"
         role="combobox"
         aria-controls={listboxId}
-        aria-expanded={items.length > 0}
+        aria-expanded={showMenu}
         aria-autocomplete="list"
         className="performer-typeahead-input form-control form-control-sm"
         value={query}
         placeholder={placeholder}
-        onChange={(e) => setQuery(e.target.value)}
+        onFocus={() => {
+          if (openOnFocus) {
+            setIsMenuOpen(true);
+          }
+        }}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          if (openOnFocus) {
+            setIsMenuOpen(true);
+          }
+        }}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
-        onBlur={onCancel}
+        onBlur={() => {
+          if (openOnFocus) {
+            setIsMenuOpen(false);
+          }
+          onCancel?.();
+        }}
       />
-      {items.length > 0 &&
+      {showMenu &&
         (() => {
           const menu = (
             <div
