@@ -107,20 +107,21 @@ test.describe('Show Collaboration, Inline Dates, Fuzzy Match & Booking Messages'
     await trailingDateInput.press('Enter');
     await expect(page.getByText('1/3/2027')).toBeVisible({ timeout: 10000 });
 
-    // 4. Booking message template in Show Settings & copy booking message button on cell
+    // 4. Booking message template in Show Settings & per-date copy booking message button in header
     await page.getByRole('button', { name: /show settings/i }).click();
     await page
       .getByLabel('Booking Message Template')
-      .fill('Booked [Performer] for [Show] on [Date] ([Time])');
+      .fill('Booked for [Show] on [Date] at [Time]');
     await page.getByRole('button', { name: 'Save Settings' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10000 });
 
+    await expect(page.getByRole('button', { name: `Copy booking message for ${inlinePerf1}` })).toHaveCount(0);
     await page
-      .getByRole('button', { name: `Copy booking message for ${inlinePerf1}` })
+      .getByRole('button', { name: /copy booking message for/i })
       .first()
       .click();
     const copiedBooking = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copiedBooking).toContain(`Booked ${inlinePerf1} for ${showTitle} on`);
+    expect(copiedBooking).toContain(`Booked for ${showTitle} on`);
 
     // 5. Fuzzy performer matching: add fuzzyTarget, then type fuzzyTypo and confirm existing match
     await page.getByRole('button', { name: /\+ add performer/i }).last().click();

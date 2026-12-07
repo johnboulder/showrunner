@@ -181,6 +181,7 @@ export function ScheduleSheet({
   const [backupsExpanded, setBackupsExpanded] = useState(true);
   const [addingBackupFor, setAddingBackupFor] = useState<string | null>(null);
   const [dragState, setDragState] = useState<DragPayload | null>(null);
+  const dragStateRef = useRef<DragPayload | null>(null);
   const [dragOver, setDragOver] = useState<{ instanceId: string; visibleIndex: number } | null>(null);
   const [copiedMessageFor, setCopiedMessageFor] = useState<string | null>(null);
   const [copiedBookingFor, setCopiedBookingFor] = useState<string | null>(null);
@@ -516,11 +517,14 @@ export function ScheduleSheet({
           onAddPerformer={(selection) => onAddToBookPerformer?.(selection)}
           onRemoveItem={(id) => onRemoveToBookPerformer?.(id)}
           onDragStartItem={(item, e) => {
-            setDragState({ kind: 'to-book', item });
+            const payload: DragPayload = { kind: 'to-book', item };
+            dragStateRef.current = payload;
+            setDragState(payload);
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('text/plain', item.id);
           }}
           onDragEndItem={() => {
+            dragStateRef.current = null;
             setDragState(null);
             setDragOver(null);
           }}
@@ -877,17 +881,19 @@ export function ScheduleSheet({
                                     ),
                                   onDragStart: (e) => {
                                     if (!entry) return;
-                                    setDragState({
+                                    const payload: DragPayload = {
                                       kind: 'slot',
                                       instanceId: col.instance.id,
                                       slotId: entry.id,
                                       visibleIndex: rowIndex,
-                                    });
+                                    };
+                                    dragStateRef.current = payload;
+                                    setDragState(payload);
                                     e.dataTransfer.effectAllowed = 'move';
                                     e.dataTransfer.setData('text/plain', entry.id);
                                   },
                                   onDragOver: (e) => {
-                                    if (!dragState) {
+                                    if (!dragStateRef.current) {
                                       return;
                                     }
                                     e.preventDefault();
@@ -899,41 +905,44 @@ export function ScheduleSheet({
                                   },
                                   onDrop: (e) => {
                                     e.preventDefault();
+                                    const activeDrag = dragStateRef.current;
                                     const targetPosition = entry ? entry.position : col.lineup.length;
-                                    if (dragState?.kind === 'slot') {
-                                      if (dragState.instanceId === col.instance.id) {
+                                    if (activeDrag?.kind === 'slot') {
+                                      if (activeDrag.instanceId === col.instance.id) {
                                         if (entry) {
                                           reorderWithinColumn(
                                             col.instance.id,
-                                            dragState.visibleIndex,
+                                            activeDrag.visibleIndex,
                                             rowIndex
                                           );
                                         } else if (col.visibleLineup.length > 0) {
                                           reorderWithinColumn(
                                             col.instance.id,
-                                            dragState.visibleIndex,
+                                            activeDrag.visibleIndex,
                                             col.visibleLineup.length - 1
                                           );
                                         }
                                       } else {
                                         onMoveSlotBetweenInstances?.(
-                                          dragState.instanceId,
-                                          dragState.slotId,
+                                          activeDrag.instanceId,
+                                          activeDrag.slotId,
                                           col.instance.id,
                                           targetPosition
                                         );
                                       }
-                                    } else if (dragState?.kind === 'to-book') {
+                                    } else if (activeDrag?.kind === 'to-book') {
                                       onDropToBookPerformer?.(
-                                        dragState.item,
+                                        activeDrag.item,
                                         col.instance.id,
                                         targetPosition
                                       );
                                     }
+                                    dragStateRef.current = null;
                                     setDragState(null);
                                     setDragOver(null);
                                   },
                                   onDragEnd: () => {
+                                    dragStateRef.current = null;
                                     setDragState(null);
                                     setDragOver(null);
                                   },
