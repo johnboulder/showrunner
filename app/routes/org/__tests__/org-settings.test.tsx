@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { OrgMembership } from '~/types/org-types';
 
 const mockOrgService = {
   getOrganization: jest.fn(),
@@ -12,6 +13,40 @@ const mockOrgService = {
 
 jest.mock('../../../services/org-service', () => ({
   get orgService() { return mockOrgService; },
+}));
+
+let mockIsAdmin = false;
+let mockOrgMemberships: OrgMembership[] = [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-admin' }];
+jest.mock('../../../contexts/role-context', () => ({
+  useRole: () => ({
+    isAdmin: mockIsAdmin,
+    orgMemberships: mockOrgMemberships,
+    isLoading: false,
+    hasPermission: () => mockIsAdmin,
+    hasRole: () => false,
+    hasRoleOrHigher: () => false,
+  }),
+}));
+
+jest.mock('../../../contexts/supabase-auth-context', () => ({
+  useAuth: () => ({ user: { id: 'user-1', email: 'admin@test.com' }, isAuthenticated: true, isLoading: false }),
+}));
+
+jest.mock('../../../components/protected-route', () => ({
+  ProtectedRoute: ({
+    children,
+    customAccessCheck,
+    accessDeniedMessage,
+  }: {
+    children: React.ReactNode;
+    customAccessCheck?: () => boolean;
+    accessDeniedMessage?: string;
+  }) => {
+    if (customAccessCheck && !customAccessCheck()) {
+      return <div>{accessDeniedMessage || 'Access Denied'}</div>;
+    }
+    return <>{children}</>;
+  },
 }));
 
 const mockUseParams = jest.fn().mockReturnValue({ orgId: 'org-1' });
@@ -26,6 +61,8 @@ import OrgSettings from '../org-settings';
 describe('OrgSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsAdmin = false;
+    mockOrgMemberships = [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-admin' }];
     mockOrgService.getOrganization.mockResolvedValue({
       data: { id: 'org-1', name: 'Test Org', description: 'Org description', is_archived: false },
       error: null,
@@ -58,6 +95,7 @@ describe('OrgSettings', () => {
 
     await waitFor(() => {
       expect(mockOrgService.updateOrganization).toHaveBeenCalledWith('org-1', expect.objectContaining({ name: 'Updated Org' }));
+      expect(screen.getByText('Organization settings saved.')).toBeInTheDocument();
     });
   });
 
@@ -97,5 +135,38 @@ describe('OrgSettings', () => {
     await waitFor(() => {
       expect(screen.getByText(/error|not found/i)).toBeInTheDocument();
     });
+  });
+
+  it('allows global admin without org membership to manage settings', async () => {
+    mockIsAdmin = true;
+    mockOrgMemberships = [];
+
+    render(<OrgSettings />);
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Test Org')).toBeInTheDocument();
+    });
+  });
+
+  it('denies access to producer-user of the org', async () => {
+    mockIsAdmin = false;
+    mockOrgMemberships = [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-user' }];
+
+    render(<OrgSettings />);
+
+    expect(
+      await screen.findByText("You don't have permission to access this organization's settings.")
+    ).toBeInTheDocument();
+  });
+
+  it('denies access to non-members', async () => {
+    mockIsAdmin = false;
+    mockOrgMemberships = [];
+
+    render(<OrgSettings />);
+
+    expect(
+      await screen.findByText("You don't have permission to access this organization's settings.")
+    ).toBeInTheDocument();
   });
 });
