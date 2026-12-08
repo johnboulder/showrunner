@@ -116,6 +116,11 @@ body {
   cursor: grabbing;
 }
 
+.to-book-card-drop-target {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
 .schedule-sheet-table {
   width: max-content;
   border-collapse: separate;

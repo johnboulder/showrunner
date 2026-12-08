@@ -150,4 +150,137 @@ describe('ToBookDrawer', () => {
     fireEvent.dragEnd(card);
     expect(onDragEndItem).toHaveBeenCalledTimes(1);
   });
+
+  describe('Reordering', () => {
+    const twoItems: ShowToBookPerformer[] = [
+      items[0],
+      {
+        id: 'tb-2',
+        show_id: 'show-1',
+        performer_id: 'p-2',
+        position: 1,
+        created_at: '2026-01-01T00:01:00Z',
+        performer_profile: {
+          id: 'p-2',
+          stage_name: 'Bob Laughs',
+          specialties: [],
+        },
+      },
+    ];
+
+    it('renders Move Up/Down buttons with boundary disabled states and calls onReorderItems', async () => {
+      const user = userEvent.setup();
+      const onReorderItems = jest.fn();
+
+      render(
+        <ToBookDrawer
+          open={true}
+          onToggle={jest.fn()}
+          items={twoItems}
+          performersCatalog={catalog}
+          statsMap={new Map()}
+          onAddPerformer={jest.fn()}
+          onRemoveItem={jest.fn()}
+          onDragStartItem={jest.fn()}
+          onDragEndItem={jest.fn()}
+          onReorderItems={onReorderItems}
+        />
+      );
+
+      const moveAliceUp = screen.getByRole('button', { name: 'Move Alice Comic up' });
+      const moveAliceDown = screen.getByRole('button', { name: 'Move Alice Comic down' });
+      const moveBobUp = screen.getByRole('button', { name: 'Move Bob Laughs up' });
+      const moveBobDown = screen.getByRole('button', { name: 'Move Bob Laughs down' });
+
+      expect(moveAliceUp).toBeDisabled();
+      expect(moveAliceDown).toBeEnabled();
+      expect(moveBobUp).toBeEnabled();
+      expect(moveBobDown).toBeDisabled();
+
+      await user.click(moveAliceDown);
+      expect(onReorderItems).toHaveBeenCalledWith(0, 1);
+
+      await user.click(moveBobUp);
+      expect(onReorderItems).toHaveBeenCalledWith(1, 0);
+    });
+
+    it('supports Alt+ArrowDown and Alt+ArrowUp keyboard reordering', () => {
+      const onReorderItems = jest.fn();
+
+      render(
+        <ToBookDrawer
+          open={true}
+          onToggle={jest.fn()}
+          items={twoItems}
+          performersCatalog={catalog}
+          statsMap={new Map()}
+          onAddPerformer={jest.fn()}
+          onRemoveItem={jest.fn()}
+          onDragStartItem={jest.fn()}
+          onDragEndItem={jest.fn()}
+          onReorderItems={onReorderItems}
+        />
+      );
+
+      fireEvent.keyDown(screen.getByTestId('to-book-card-tb-1'), { key: 'ArrowDown', altKey: true });
+      expect(onReorderItems).toHaveBeenCalledWith(0, 1);
+
+      fireEvent.keyDown(screen.getByTestId('to-book-card-tb-2'), { key: 'ArrowUp', altKey: true });
+      expect(onReorderItems).toHaveBeenCalledWith(1, 0);
+    });
+
+    it('supports intra-list drag and drop reordering', () => {
+      const onReorderItems = jest.fn();
+
+      render(
+        <ToBookDrawer
+          open={true}
+          onToggle={jest.fn()}
+          items={twoItems}
+          performersCatalog={catalog}
+          statsMap={new Map()}
+          onAddPerformer={jest.fn()}
+          onRemoveItem={jest.fn()}
+          onDragStartItem={jest.fn()}
+          onDragEndItem={jest.fn()}
+          onReorderItems={onReorderItems}
+        />
+      );
+
+      const card0 = screen.getByTestId('to-book-card-tb-1');
+      const card1 = screen.getByTestId('to-book-card-tb-2');
+
+      fireEvent.dragStart(card0);
+      fireEvent.dragOver(card1);
+      fireEvent.drop(card1);
+
+      expect(onReorderItems).toHaveBeenCalledWith(0, 1);
+    });
+
+    it('hides Move Up/Down buttons and ignores keyboard/drag reorder in readOnly mode', () => {
+      const onReorderItems = jest.fn();
+
+      render(
+        <ToBookDrawer
+          open={true}
+          onToggle={jest.fn()}
+          items={twoItems}
+          performersCatalog={catalog}
+          statsMap={new Map()}
+          readOnly={true}
+          onAddPerformer={jest.fn()}
+          onRemoveItem={jest.fn()}
+          onDragStartItem={jest.fn()}
+          onDragEndItem={jest.fn()}
+          onReorderItems={onReorderItems}
+        />
+      );
+
+      expect(screen.queryByRole('button', { name: /Move Alice Comic/i })).not.toBeInTheDocument();
+      fireEvent.keyDown(screen.getByTestId('to-book-card-tb-1'), { key: 'ArrowDown', altKey: true });
+      fireEvent.dragStart(screen.getByTestId('to-book-card-tb-1'));
+      fireEvent.drop(screen.getByTestId('to-book-card-tb-2'));
+      expect(onReorderItems).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -98,6 +98,7 @@ export interface ScheduleSheetProps {
   toBookPerformers?: ShowToBookPerformer[];
   onAddToBookPerformer?: (selection: PerformerTypeaheadSelection) => void;
   onRemoveToBookPerformer?: (id: string) => void;
+  onReorderToBookPerformers?: (fromIndex: number, toIndex: number) => void;
   onMoveSlotBetweenInstances?: (
     sourceInstanceId: string,
     sourceSlotId: string,
@@ -173,6 +174,7 @@ export function ScheduleSheet({
   toBookPerformers = [],
   onAddToBookPerformer,
   onRemoveToBookPerformer,
+  onReorderToBookPerformers,
   onMoveSlotBetweenInstances,
   onDropToBookPerformer,
 }: ScheduleSheetProps) {
@@ -516,6 +518,7 @@ export function ScheduleSheet({
           readOnly={!permissions.canManageLineup}
           onAddPerformer={(selection) => onAddToBookPerformer?.(selection)}
           onRemoveItem={(id) => onRemoveToBookPerformer?.(id)}
+          onReorderItems={onReorderToBookPerformers}
           onDragStartItem={(item, e) => {
             const payload: DragPayload = { kind: 'to-book', item };
             dragStateRef.current = payload;

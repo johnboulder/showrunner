@@ -1386,6 +1386,38 @@ describe('ShowsService', () => {
         expect(mockEq).toHaveBeenCalledWith('id', 'tb-1');
         expect(result).toEqual({ error: null });
       });
+
+      it('reorderToBookPerformers updates positions and returns null error on success', async () => {
+        mockEq.mockResolvedValue({ error: null });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+
+        const result = await showsService.reorderToBookPerformers([
+          { id: 'tb-1', position: 1 },
+          { id: 'tb-2', position: 0 },
+        ]);
+
+        expect(mockFrom).toHaveBeenCalledWith('show_to_book_performers');
+        expect(mockUpdate).toHaveBeenCalledWith({ position: 1 });
+        expect(mockUpdate).toHaveBeenCalledWith({ position: 0 });
+        expect(mockEq).toHaveBeenCalledWith('id', 'tb-1');
+        expect(mockEq).toHaveBeenCalledWith('id', 'tb-2');
+        expect(result).toEqual({ error: null });
+      });
+
+      it('reorderToBookPerformers returns first error when an update fails', async () => {
+        const dbErr = { message: 'Update failed' };
+        mockEq
+          .mockResolvedValueOnce({ error: null })
+          .mockResolvedValueOnce({ error: dbErr });
+        mockUpdate.mockReturnValue({ eq: mockEq });
+
+        const result = await showsService.reorderToBookPerformers([
+          { id: 'tb-1', position: 1 },
+          { id: 'tb-2', position: 0 },
+        ]);
+
+        expect(result).toEqual({ error: dbErr });
+      });
     });
   });
 });

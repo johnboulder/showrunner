@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Badge, Button } from 'react-bootstrap';
-import { FaChevronLeft, FaGripVertical, FaTimes } from 'react-icons/fa';
+import { FaArrowDown, FaArrowUp, FaChevronLeft, FaGripVertical, FaTimes } from 'react-icons/fa';
 import type { ShowToBookPerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerStats } from '../utils/performer-stats';
@@ -17,6 +17,7 @@ export interface ToBookDrawerProps {
   onRemoveItem: (id: string) => void;
   onDragStartItem: (item: ShowToBookPerformer, e: React.DragEvent) => void;
   onDragEndItem: () => void;
+  onReorderItems?: (fromIndex: number, toIndex: number) => void;
 }
 
 export function ToBookDrawer({
@@ -30,8 +31,11 @@ export function ToBookDrawer({
   onRemoveItem,
   onDragStartItem,
   onDragEndItem,
+  onReorderItems,
 }: ToBookDrawerProps) {
   const existingIds = useMemo(() => new Set(items.map((item) => item.performer_id)), [items]);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   if (!open) {
     return null;
@@ -79,22 +83,56 @@ export function ToBookDrawer({
             Add performers you want to book, then drag them onto any date.
           </div>
         ) : (
-          items.map((item) => {
+          items.map((item, idx) => {
             const stageName = item.performer_profile?.stage_name || 'Unnamed Performer';
+            const isDropTarget = dragOverIndex === idx && draggedIndex !== idx;
             return (
               <div
                 key={item.id}
-                className="to-book-card"
+                className={`to-book-card${isDropTarget ? ' to-book-card-drop-target' : ''}`}
                 data-testid={`to-book-card-${item.id}`}
+                tabIndex={!readOnly && onReorderItems ? 0 : undefined}
                 draggable={!readOnly}
                 onDragStart={(e) => {
                   if (!readOnly) {
+                    setDraggedIndex(idx);
                     onDragStartItem(item, e);
                   }
                 }}
                 onDragEnd={() => {
+                  setDraggedIndex(null);
+                  setDragOverIndex(null);
                   if (!readOnly) {
                     onDragEndItem();
+                  }
+                }}
+                onDragOver={(e) => {
+                  if (!readOnly && onReorderItems && draggedIndex !== null) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverIndex(idx);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!readOnly && onReorderItems && draggedIndex !== null) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (draggedIndex !== idx) {
+                      onReorderItems(draggedIndex, idx);
+                    }
+                    setDraggedIndex(null);
+                    setDragOverIndex(null);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (!readOnly && onReorderItems && e.altKey) {
+                    if (e.key === 'ArrowUp' && idx > 0) {
+                      e.preventDefault();
+                      onReorderItems(idx, idx - 1);
+                    } else if (e.key === 'ArrowDown' && idx < items.length - 1) {
+                      e.preventDefault();
+                      onReorderItems(idx, idx + 1);
+                    }
                   }
                 }}
               >
@@ -104,6 +142,30 @@ export function ToBookDrawer({
                 <span className="flex-grow-1 text-truncate" title={stageName}>
                   {stageName}
                 </span>
+                {!readOnly && onReorderItems && (
+                  <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-muted"
+                      aria-label={`Move ${stageName} up`}
+                      title="Move up (Alt+Up)"
+                      disabled={idx === 0}
+                      onClick={() => onReorderItems(idx, idx - 1)}
+                    >
+                      <FaArrowUp aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-muted"
+                      aria-label={`Move ${stageName} down`}
+                      title="Move down (Alt+Down)"
+                      disabled={idx === items.length - 1}
+                      onClick={() => onReorderItems(idx, idx + 1)}
+                    >
+                      <FaArrowDown aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
                 {!readOnly && (
                   <button
                     type="button"

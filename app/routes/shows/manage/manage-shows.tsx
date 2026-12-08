@@ -769,6 +769,39 @@ function ManageShow() {
     );
   };
 
+  const handleReorderToBookPerformers = async (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= toBookPerformers.length ||
+      toIndex >= toBookPerformers.length
+    ) {
+      return;
+    }
+
+    const prevList = toBookPerformers;
+    const nextList = [...toBookPerformers];
+    const [moved] = nextList.splice(fromIndex, 1);
+    nextList.splice(toIndex, 0, moved);
+    const reordered = nextList.map((item, idx) => ({ ...item, position: idx }));
+
+    await applyOptimisticMutation(
+      () => {
+        setToBookPerformers(reordered);
+      },
+      () => {
+        setToBookPerformers(prevList);
+      },
+      async () =>
+        showsService.reorderToBookPerformers(
+          reordered
+            .filter((item) => !isTempId(item.id))
+            .map((item) => ({ id: item.id, position: item.position }))
+        )
+    );
+  };
+
   const handleMoveSlotBetweenInstances = async (
     sourceInstanceId: string,
     sourceSlotId: string,
@@ -1841,6 +1874,7 @@ function ManageShow() {
           toBookPerformers={toBookPerformers}
           onAddToBookPerformer={handleAddToBookPerformer}
           onRemoveToBookPerformer={handleRemoveToBookPerformer}
+          onReorderToBookPerformers={handleReorderToBookPerformers}
           onMoveSlotBetweenInstances={handleMoveSlotBetweenInstances}
           onDropToBookPerformer={handleDropToBookPerformer}
         />

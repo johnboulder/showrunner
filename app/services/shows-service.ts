@@ -705,5 +705,20 @@ export const showsService = {
 
     return { error };
   },
+
+  async reorderToBookPerformers(
+    updates: Array<{ id: string; position: number }>
+  ): Promise<{ error: any }> {
+    const results = await Promise.all(
+      updates.map((u) =>
+        supabase
+          .from('show_to_book_performers')
+          .update({ position: u.position })
+          .eq('id', u.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    return { error: failed?.error ?? null };
+  },
 };
 

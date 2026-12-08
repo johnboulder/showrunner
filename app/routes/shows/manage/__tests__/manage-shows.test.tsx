@@ -40,6 +40,7 @@ jest.mock('~/services/shows-service', () => {
       getToBookPerformers: jest.fn(),
       addToBookPerformer: jest.fn(),
       removeToBookPerformer: jest.fn(),
+      reorderToBookPerformers: jest.fn(),
     },
   };
 });
@@ -1092,5 +1093,57 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
       );
       expect(mockShows.removeToBookPerformer).toHaveBeenCalledWith('tb-2');
     });
+  });
+
+  it('reorders To Book performers optimistically and rolls back on error', async () => {
+    const user = userEvent.setup();
+    mockShows.getToBookPerformers.mockResolvedValue({
+      data: [
+        {
+          id: 'tb-1',
+          show_id: 'show-1',
+          performer_id: 'p-1',
+          position: 0,
+          created_at: '2026-01-01T00:00:00Z',
+          performer_profile: { id: 'p-1', stage_name: 'Alice Comic', specialties: [] },
+        },
+        {
+          id: 'tb-2',
+          show_id: 'show-1',
+          performer_id: 'p-2',
+          position: 1,
+          created_at: '2026-01-01T00:01:00Z',
+          performer_profile: { id: 'p-2', stage_name: 'Bob Laughs', specialties: [] },
+        },
+      ],
+      error: null,
+    });
+    mockShows.reorderToBookPerformers.mockResolvedValueOnce({ error: null });
+
+    render(<ManageShow />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /To Book \(2\)/i })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /To Book \(2\)/i }));
+
+    await user.click(screen.getByRole('button', { name: 'Move Alice Comic down' }));
+
+    await waitFor(() => {
+      expect(mockShows.reorderToBookPerformers).toHaveBeenCalledWith([
+        { id: 'tb-2', position: 0 },
+        { id: 'tb-1', position: 1 },
+      ]);
+    });
+
+    const cardsAfterSuccess = screen.getAllByTestId(/^to-book-card-/);
+    expect(cardsAfterSuccess[0]).toHaveAttribute('data-testid', 'to-book-card-tb-2');
+    expect(cardsAfterSuccess[1]).toHaveAttribute('data-testid', 'to-book-card-tb-1');
+
+    // Now simulate failure -> rollback + error alert
+    mockShows.reorderToBookPerformers.mockResolvedValueOnce({ error: { message: 'Reorder failed' } });
+    await user.click(screen.getByRole('button', { name: 'Move Bob Laughs down' }));
+
+    expect(await screen.findByTestId('error-alert')).toHaveTextContent('Reorder failed');
+    const cardsAfterRollback = screen.getAllByTestId(/^to-book-card-/);
+    expect(cardsAfterRollback[0]).toHaveAttribute('data-testid', 'to-book-card-tb-2');
+    expect(cardsAfterRollback[1]).toHaveAttribute('data-testid', 'to-book-card-tb-1');
   });
 });

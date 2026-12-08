@@ -509,4 +509,48 @@ describe('ScheduleSheet', () => {
       expect.stringContaining('Hey! Are you interested in doing 2026 Show Schedule on')
     );
   });
+
+  it('forwards onReorderToBookPerformers to ToBookDrawer while keeping date-drop intact', async () => {
+    const user = userEvent.setup();
+    const onReorderToBookPerformers = jest.fn();
+    const onDropToBookPerformer = jest.fn();
+    const tb1 = {
+      id: 'tb-1',
+      show_id: 'show-1',
+      performer_id: 'p-1',
+      position: 0,
+      created_at: '2026-01-01T00:00:00Z',
+      performer_profile: { id: 'p-1', stage_name: 'Alice', specialties: [] },
+    };
+    const tb2 = {
+      id: 'tb-2',
+      show_id: 'show-1',
+      performer_id: 'p-2',
+      position: 1,
+      created_at: '2026-01-01T00:01:00Z',
+      performer_profile: { id: 'p-2', stage_name: 'Bob', specialties: [] },
+    };
+
+    render(
+      <ScheduleSheet
+        {...buildProps({
+          toBookPerformers: [tb1, tb2],
+          onReorderToBookPerformers,
+          onDropToBookPerformer,
+        })}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /To Book \(2\)/i }));
+    await user.click(screen.getByRole('button', { name: 'Move Alice down' }));
+    expect(onReorderToBookPerformers).toHaveBeenCalledWith(0, 1);
+
+    const drawerCard = screen.getByTestId('to-book-card-tb-1');
+    const febEmptyRow1 = within(screen.getByTestId('schedule-slot-row-1')).getAllByTestId('lineup-slot-cell-1')[1];
+    const dataTransfer = { effectAllowed: 'move', dropEffect: 'move', setData: jest.fn(), getData: jest.fn() };
+    fireEvent.dragStart(drawerCard, { dataTransfer });
+    fireEvent.dragOver(febEmptyRow1, { dataTransfer });
+    fireEvent.drop(febEmptyRow1, { dataTransfer });
+    expect(onDropToBookPerformer).toHaveBeenCalledWith(tb1, 'inst-feb', 1);
+  });
 });
