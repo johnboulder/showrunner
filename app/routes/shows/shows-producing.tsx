@@ -22,7 +22,7 @@ function ShowsProducing() {
   const navigate = useNavigate();
   const { activeOrg } = useOrg();
   const { user } = useAuth();
-  const { isAdmin } = useRole();
+  const { isAdmin, isProducer, isModerator } = useRole();
 
   useEffect(() => {
     loadShows();
@@ -170,7 +170,10 @@ function ShowsProducing() {
 
   if (isLoading) {
     return (
-      <ProtectedRoute>
+      <ProtectedRoute
+        customAccessCheck={() => isProducer || isAdmin || isModerator}
+        accessDeniedMessage="Only producers and administrators can access producing shows."
+      >
         <Container className="mt-4 text-center">
           <Spinner animation="border" role="status" />
           <p className="mt-2">Loading shows...</p>
@@ -180,7 +183,10 @@ function ShowsProducing() {
   }
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute
+      customAccessCheck={() => isProducer || isAdmin || isModerator}
+      accessDeniedMessage="Only producers and administrators can access producing shows."
+    >
       <Container className="mt-4">
         <div className="d-flex justify-content-between align-items-center mb-3">
           <h1>My Shows</h1>

@@ -38,12 +38,27 @@ jest.mock('../../../contexts/supabase-auth-context', () => ({
 }));
 
 let mockIsAdmin = false;
+let mockIsProducer = true;
+let mockIsModerator = false;
 jest.mock('../../../contexts/role-context', () => ({
-  useRole: () => ({ isAdmin: mockIsAdmin }),
+  useRole: () => ({ isAdmin: mockIsAdmin, isProducer: mockIsProducer, isModerator: mockIsModerator }),
 }));
 
 jest.mock('../../../components/protected-route', () => ({
-  ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ProtectedRoute: ({
+    children,
+    customAccessCheck,
+    accessDeniedMessage,
+  }: {
+    children: React.ReactNode;
+    customAccessCheck?: () => boolean;
+    accessDeniedMessage?: string;
+  }) => {
+    if (customAccessCheck && !customAccessCheck()) {
+      return <div>{accessDeniedMessage || 'Access Denied'}</div>;
+    }
+    return <>{children}</>;
+  },
 }));
 
 import ShowsProducing from '../shows-producing';
@@ -59,6 +74,8 @@ describe('Shows Producing Page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsAdmin = false;
+    mockIsProducer = true;
+    mockIsModerator = false;
     mockShowsService.getShows.mockResolvedValue({ data: [], error: null });
     mockShowsService.getShowShares.mockResolvedValue({ data: [], error: null });
     mockUseOrg.activeOrg = { id: 'org-1', name: 'Test Org' };
@@ -185,5 +202,25 @@ describe('Shows Producing Page', () => {
     expect(await screen.findByText('Shared Show')).toBeInTheDocument();
     expect(screen.getByText('Shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Archive Shared Show' })).not.toBeInTheDocument();
+  });
+
+  it('blocks performer-only users with Access Denied message', async () => {
+    mockIsProducer = false;
+    mockIsAdmin = false;
+    mockIsModerator = false;
+
+    renderWithRouter();
+
+    expect(
+      await screen.findByText('Only producers and administrators can access producing shows.')
+    ).toBeInTheDocument();
+  });
+
+  it('allows moderator and admin users to render ShowsProducing', async () => {
+    mockIsProducer = false;
+    mockIsModerator = true;
+
+    renderWithRouter();
+    expect(await screen.findByText(/my shows/i)).toBeInTheDocument();
   });
 });

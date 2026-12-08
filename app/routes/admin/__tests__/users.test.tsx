@@ -3,22 +3,40 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
-// Mock ProtectedRoute to pass-through
+// Mock ProtectedRoute to honor requiredPermission
 jest.mock('../../../components/protected-route', () => ({
-  ProtectedRoute: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ProtectedRoute: ({
+    children,
+    requiredPermission,
+    accessDeniedMessage,
+  }: {
+    children: React.ReactNode;
+    requiredPermission?: any;
+    accessDeniedMessage?: string;
+  }) => {
+    if (requiredPermission && !mockIsAdmin) {
+      return <div>Access Denied: {accessDeniedMessage}</div>;
+    }
+    return <div>{children}</div>;
+  },
 }));
 
 // Mock RoleContext useRole and PERMISSIONS
 const mockAssignRole = jest.fn();
+let mockIsAdmin = true;
 jest.mock('../../../contexts/role-context', () => ({
   useRole: () => ({
     assignRole: (...args: any[]) => mockAssignRole(...args),
-    isAdmin: true,
-    hasPermission: () => true,
+    isAdmin: mockIsAdmin,
+    hasPermission: () => mockIsAdmin,
   }),
   PERMISSIONS: {
     USER_MANAGEMENT: { resource: 'users', action: 'manage' },
   },
+}));
+
+jest.mock('../../../contexts/supabase-auth-context', () => ({
+  useAuth: () => ({ user: { id: 'current-admin-id', email: 'stocklett@gmail.com' }, isAuthenticated: true, isLoading: false }),
 }));
 
 // Mock roleService methods used by component
@@ -63,6 +81,7 @@ const makeRoleUser = (id: string, email: string, role: 'admin' | 'moderator' | '
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsAdmin = true;
 });
 
 describe('AdminUserManagement route', () => {
@@ -246,5 +265,60 @@ describe('AdminUserManagement route', () => {
     expect(await screen.findByText('Role Change Audit Trail')).toBeInTheDocument();
     expect(await screen.findByRole('columnheader', { name: 'Old Role' })).toBeInTheDocument();
     expect(await screen.findByRole('columnheader', { name: 'New Role' })).toBeInTheDocument();
+  });
+
+  it('includes producer in role filter and Change Role modal and assigns producer role', async () => {
+    mockGetUsersByRole.mockResolvedValueOnce({
+      data: [
+        makeRoleUser('current-admin-id', 'stocklett@gmail.com', 'admin'),
+        makeRoleUser('u-2', 'target@example.com', 'performer'),
+      ],
+      error: null,
+    });
+    mockAssignRole.mockResolvedValueOnce({ success: true });
+
+    render(
+      <TestWrapper>
+        <AdminUserManagement />
+      </TestWrapper>
+    );
+
+    await screen.findByText('Users (2)');
+
+    // Producer option is in role filter dropdown
+    const filterSelect = screen.getByRole('combobox');
+    expect(within(filterSelect).getByRole('option', { name: 'Producer' })).toBeInTheDocument();
+
+    // Self Change Role button is disabled
+    const rows = screen.getAllByRole('row');
+    const selfRow = rows.find((r) => r.textContent?.includes('stocklett@gmail.com'))!;
+    expect(within(selfRow).getByRole('button', { name: 'Change Role' })).toBeDisabled();
+
+    // Target user Change Role button is enabled and modal includes Producer
+    const targetRow = rows.find((r) => r.textContent?.includes('target@example.com'))!;
+    await userEvent.click(within(targetRow).getByRole('button', { name: 'Change Role' }));
+
+    const modal = await screen.findByRole('dialog');
+    const modalSelect = within(modal).getByRole('combobox');
+    expect(within(modalSelect).getByRole('option', { name: /Producer/i })).toBeInTheDocument();
+
+    await userEvent.selectOptions(modalSelect, 'producer');
+    await userEvent.click(within(modal).getByRole('button', { name: 'Assign Role' }));
+
+    await waitFor(() => {
+      expect(mockAssignRole).toHaveBeenCalledWith('u-2', 'producer', '');
+    });
+  });
+
+  it('denies access to non-admin users', async () => {
+    mockIsAdmin = false;
+
+    render(
+      <TestWrapper>
+        <AdminUserManagement />
+      </TestWrapper>
+    );
+
+    expect(screen.getByText(/Access Denied/i)).toBeInTheDocument();
   });
 });

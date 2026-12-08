@@ -15,8 +15,10 @@ import {
   Nav,
   Tab
 } from 'react-bootstrap';
+import { FaSearch } from 'react-icons/fa';
 import { ProtectedRoute } from '../../components/protected-route';
 import { useRole, PERMISSIONS, type Role } from '../../contexts/role-context';
+import { useAuth } from '../../contexts/supabase-auth-context';
 import { roleService, type RoleAuditEntry } from '../../services/role-service';
 
 interface User {
@@ -33,6 +35,7 @@ interface AuditEntry extends RoleAuditEntry {
 
 const AdminUserManagement: React.FC = () => {
   const { assignRole, isAdmin, hasPermission } = useRole();
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -47,7 +50,7 @@ const AdminUserManagement: React.FC = () => {
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
 
-  const roles: Role[] = ['admin', 'moderator', 'performer'];
+  const roles: Role[] = ['admin', 'moderator', 'producer', 'performer'];
 
   const getRoleColor = (role: Role): string => {
     const colors = {
@@ -208,7 +211,7 @@ const AdminUserManagement: React.FC = () => {
                     <Row className="mb-3">
                       <Col md={6}>
                         <InputGroup>
-                          <InputGroup.Text>🔍</InputGroup.Text>
+                          <InputGroup.Text><FaSearch aria-hidden="true" /></InputGroup.Text>
                           <Form.Control
                             type="text"
                             placeholder="Search users by email or ID..."
@@ -282,6 +285,8 @@ const AdminUserManagement: React.FC = () => {
                             <Button
                               size="sm"
                               variant="outline-primary"
+                              disabled={user.id === currentUser?.id}
+                              title={user.id === currentUser?.id ? 'You cannot change your own role' : 'Change Role'}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openRoleModal(user);
