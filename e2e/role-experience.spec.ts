@@ -95,13 +95,12 @@ test.describe('Producer-Only Experience', () => {
     await expect(page).toHaveURL(/\/shows\/producing/);
   });
 
-  test('should show Performer role badge in navbar', async ({ page }) => {
+  test('should show Producer role badge in navbar', async ({ page }) => {
     await login(page, PRODUCER_EMAIL, PRODUCER_PASSWORD);
 
-    // The derived single role defaults to 'performer' when there are no global roles
     const navBadge = page.locator('nav .badge');
     await expect(navBadge.first()).toBeVisible({ timeout: 10000 });
-    await expect(navBadge.first()).toHaveText('Performer');
+    await expect(navBadge.first()).toHaveText('Producer');
   });
 
   test('should show correct capabilities on profile', async ({ page }) => {
@@ -208,17 +207,17 @@ test.describe('Admin Experience', () => {
     await expect(userDropdown).toBeVisible({ timeout: 10000 });
     await userDropdown.click();
 
-    // Should see Administration header and links
+    // Should see Administration header and User Management (dead links removed)
     await expect(page.getByText('Administration')).toBeVisible();
     await expect(
       page.locator('.dropdown-menu').getByText('User Management')
     ).toBeVisible();
     await expect(
       page.locator('.dropdown-menu').getByText('All Shows Management')
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       page.locator('.dropdown-menu').getByText('Performer Management')
-    ).toBeVisible();
+    ).toHaveCount(0);
   });
 
   test('should access admin users page and see user table', async ({ page }) => {

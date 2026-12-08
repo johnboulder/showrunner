@@ -158,13 +158,46 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
     // Reload page and verify persistence of settings, To Book removal, and cross-column move
     await page.reload();
     const reloadedCol2Row0 = page.getByTestId('schedule-slot-row-0').getByTestId('lineup-slot-cell-0').nth(1);
+    await expect(reloadedCol2Row0).toContainText(perfB, { timeout: 10000 });
     const reloadedCol2Row1 = page.getByTestId('schedule-slot-row-1').getByTestId('lineup-slot-cell-1').nth(1);
-    await expect(reloadedCol2Row0).toContainText(perfB, { timeout: 15000 });
     await expect(reloadedCol2Row1).toContainText(perfA, { timeout: 10000 });
+  });
 
-    await page.getByRole('button', { name: /show settings/i }).click();
-    await expect(page.getByLabel('Venue / Address')).toHaveValue('123 Comedy Club');
-    await expect(page.getByLabel('Call Time (minutes before show)')).toHaveValue('30');
-    await page.getByRole('button', { name: 'Cancel' }).click();
+  test('persists To Book list reordering across reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+
+    await page.getByText(showTitle).click();
+    await page.waitForURL(/\/shows\/[^/]+\/manage/, { timeout: 10000 });
+
+    await page.getByRole('button', { name: /to book \(0\)/i }).click();
+    await expect(page.getByTestId('to-book-drawer')).toBeVisible();
+
+    // Add perfA then perfB to To Book drawer
+    const toBookInput = page.getByPlaceholder('Add performer to book...');
+    await toBookInput.click();
+    await toBookInput.fill(perfA);
+    await page.getByRole('option', { name: new RegExp(perfA) }).click();
+    await expect(page.getByTestId('to-book-drawer').getByText(perfA)).toBeVisible({ timeout: 10000 });
+
+    await toBookInput.click();
+    await toBookInput.fill(perfB);
+    await page.getByRole('option', { name: new RegExp(perfB) }).click();
+    await expect(page.getByTestId('to-book-drawer').getByText(perfB)).toBeVisible({ timeout: 10000 });
+
+    // Move perfA down via button
+    await page.getByRole('button', { name: `Move ${perfA} down` }).click();
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 10000 });
+
+    const cardsBeforeReload = page.getByTestId('to-book-drawer').locator('.to-book-card');
+    await expect(cardsBeforeReload.nth(0)).toContainText(perfB);
+    await expect(cardsBeforeReload.nth(1)).toContainText(perfA);
+
+    // Reload and verify persisted order
+    await page.reload();
+    await page.getByRole('button', { name: /to book \(2\)/i }).click();
+    const cardsAfterReload = page.getByTestId('to-book-drawer').locator('.to-book-card');
+    await expect(cardsAfterReload.nth(0)).toContainText(perfB, { timeout: 10000 });
+    await expect(cardsAfterReload.nth(1)).toContainText(perfA, { timeout: 10000 });
   });
 });

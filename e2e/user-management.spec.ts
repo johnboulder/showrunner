@@ -35,9 +35,9 @@ test.describe('Admin User Management', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.locator('table').getByText(ADMIN_EMAIL)).toBeVisible({ timeout: 10000 });
 
-    // Role filter should only contain valid global roles (no Producer)
+    // Role filter should include Producer
     const roleFilter = page.locator('select').first();
-    await expect(roleFilter.locator('option', { hasText: 'Producer' })).toHaveCount(0);
+    await expect(roleFilter.locator('option', { hasText: 'Producer' })).toHaveCount(1);
 
     await roleFilter.selectOption('admin');
     await expect(page.locator('table').getByText(ADMIN_EMAIL)).toBeVisible();
@@ -65,9 +65,15 @@ test.describe('Admin User Management', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
 
     const modalSelect = page.getByRole('dialog').locator('select');
-    await expect(modalSelect.locator('option', { hasText: 'Producer' })).toHaveCount(0);
+    await expect(modalSelect.locator('option', { hasText: 'Producer' })).toHaveCount(1);
 
-    await modalSelect.selectOption('moderator');
+    await modalSelect.selectOption('producer');
+    await page.getByRole('dialog').getByRole('button', { name: /^assign role$/i }).click();
+    await expect(page.getByText(new RegExp(`Successfully assigned producer role to ${TEST_EMAIL}`, 'i'))).toBeVisible({ timeout: 10000 });
+    await expect(targetRow.getByText('PRODUCER')).toBeVisible();
+
+    await targetRow.getByRole('button', { name: /change role/i }).click();
+    await page.getByRole('dialog').locator('select').selectOption('moderator');
     await page.getByRole('dialog').getByRole('button', { name: /^assign role$/i }).click();
     await expect(page.getByText(new RegExp(`Successfully assigned moderator role to ${TEST_EMAIL}`, 'i'))).toBeVisible({ timeout: 10000 });
     await expect(targetRow.getByText('MODERATOR')).toBeVisible();

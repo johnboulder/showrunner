@@ -171,8 +171,8 @@ test.describe('Organization Management', () => {
     // The test user's email should be visible
     await expect(page.getByText(TEST_EMAIL)).toBeVisible();
 
-    // The role badge should show producer-admin
-    await expect(page.getByText('producer-admin')).toBeVisible();
+    // The role select should show producer-admin for producer-admin viewer
+    await expect(page.locator('select').first()).toHaveValue('producer-admin');
   });
 
   test('should show org name in navbar org switcher', async ({ page }) => {
@@ -244,16 +244,21 @@ test.describe('Organization Management', () => {
     expect(navRoleText).toBe(profileRoleText);
   });
 
-  test('should show producer-admin role on org members page', async ({ page }) => {
+  test('should allow producer-admin to invite a member and revoke the invitation', async ({ page }) => {
     await login(page);
     await page.goto(`/org/${testOrgId}/members`);
 
-    await expect(page.getByRole('heading', { name: /organization members/i }))
-      .toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /organization members/i })).toBeVisible({ timeout: 10000 });
 
-    // The test user should be listed with their email and producer-admin org role
-    await expect(page.getByText(TEST_EMAIL)).toBeVisible();
-    const roleCell = page.locator('td .badge').filter({ hasText: 'producer-admin' });
-    await expect(roleCell).toBeVisible();
+    const inviteEmail = `e2e-invite-${Date.now()}@example.com`;
+    await page.getByPlaceholder('Invite by email...').fill(inviteEmail);
+    await page.getByRole('button', { name: 'Send Invite' }).click();
+
+    await expect(page.locator('input[readonly]')).toHaveValue(/\/invite\//, { timeout: 10000 });
+    const invRow = page.locator('tbody tr', { hasText: inviteEmail });
+    await expect(invRow).toBeVisible({ timeout: 10000 });
+
+    await invRow.getByRole('button', { name: 'Revoke' }).click();
+    await expect(invRow).toHaveCount(0, { timeout: 10000 });
   });
 });
