@@ -207,24 +207,11 @@ export class RoleService {
     }
 
     try {
-      // First, deactivate any existing roles
-      await this.supabaseClient
-        .from('user_roles')
-        .update({ is_active: false })
-        .eq('user_id', userId);
-
-      // Then assign new role
-      const { data, error } = await this.supabaseClient
-        .from('user_roles')
-        .insert({
-          user_id: userId,
-          role: role,
-          assigned_by: currentUserId,
-          notes: notes,
-          is_active: true
-        })
-        .select()
-        .single();
+      const { data, error } = await this.supabaseClient.rpc('admin_assign_user_role', {
+        target_user_id: userId,
+        new_role: role,
+        role_notes: notes ?? null,
+      });
 
       if (error) {
         return { data: null, error };
@@ -324,7 +311,7 @@ export class RoleService {
         .map((item: any) => ({
           id: item.user_id,
           email: item.email || 'No email',
-          role: (item.role || 'performer') as Role,
+          role: (item.role || 'producer') as Role,
           createdAt: new Date(item.created_at),
           lastLoginAt: item.last_sign_in_at ? new Date(item.last_sign_in_at) : undefined,
         }))
@@ -411,7 +398,7 @@ export class RoleService {
 
       const globalRoles: GlobalRole[] = (globalData || [])
         .map((r: any) => r.role as string)
-        .filter((r: string): r is GlobalRole => ['admin', 'moderator', 'performer'].includes(r));
+        .filter((r: string): r is GlobalRole => ['admin', 'moderator', 'producer', 'performer'].includes(r));
 
       // Fetch org memberships
       const { data: orgData } = await this.supabaseClient
@@ -429,7 +416,7 @@ export class RoleService {
       return {
         globalRoles,
         orgMemberships,
-        isProducer: orgMemberships.length > 0,
+        isProducer: globalRoles.includes('producer') || orgMemberships.length > 0,
         isPerformer: globalRoles.includes('performer'),
         isAdmin: globalRoles.includes('admin'),
         isModerator: globalRoles.includes('moderator'),

@@ -2,7 +2,7 @@
 
 // --- Role types ---
 
-export type GlobalRole = 'admin' | 'moderator' | 'performer';
+export type GlobalRole = 'admin' | 'moderator' | 'producer' | 'performer';
 
 export type OrgRole = 'producer-admin' | 'producer-user';
 

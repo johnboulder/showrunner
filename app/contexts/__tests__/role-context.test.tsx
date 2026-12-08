@@ -868,6 +868,95 @@ describe('RoleContext', () => {
       expect(result.current.orgMemberships).toHaveLength(1);
       expect(result.current.orgMemberships[0].orgId).toBe('org-new');
     });
+
+    it('should derive role === producer when user has producer global role and org membership', async () => {
+      mockAuthContext.user = { id: 'producer-user-1' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: ['producer' as const],
+        orgMemberships: [{ orgId: 'o1', orgName: 'Org', role: 'producer-admin' as const }],
+        isProducer: true,
+        isPerformer: false,
+        isAdmin: false,
+        isModerator: false,
+      });
+
+      const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(result.current.role).toBe('producer');
+        expect(result.current.isProducer).toBe(true);
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(true);
+      });
+    });
+
+    it('should derive role === producer when globalRoles is empty and user has org membership (isProducer true)', async () => {
+      mockAuthContext.user = { id: 'producer-org-only' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: [],
+        orgMemberships: [{ orgId: 'o1', orgName: 'Org', role: 'producer-user' as const }],
+        isProducer: true,
+        isPerformer: false,
+        isAdmin: false,
+        isModerator: false,
+      });
+
+      const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(result.current.role).toBe('producer');
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(true);
+      });
+    });
+
+    it('should combine producer and performer permissions when user has both roles', async () => {
+      mockAuthContext.user = { id: 'dual-role-user' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: ['performer' as const],
+        orgMemberships: [{ orgId: 'o1', orgName: 'Org', role: 'producer-admin' as const }],
+        isProducer: true,
+        isPerformer: true,
+        isAdmin: false,
+        isModerator: false,
+      });
+
+      const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(true);
+        expect(result.current.hasPermission(PERMISSIONS.PERFORMER_PROFILES_VIEW)).toBe(true);
+      });
+    });
+
+    it('should combine admin and producer permissions when admin also has org membership', async () => {
+      mockAuthContext.user = { id: 'admin-producer-user' };
+      mockAuthContext.isAuthenticated = true;
+      mockAuthContext.isLoading = false;
+
+      mockRoleService.getUserRoles.mockResolvedValueOnce({
+        globalRoles: ['admin' as const],
+        orgMemberships: [{ orgId: 'o1', orgName: 'Org', role: 'producer-admin' as const }],
+        isProducer: true,
+        isPerformer: false,
+        isAdmin: true,
+        isModerator: false,
+      });
+
+      const { result } = renderHook(() => useRole(), { wrapper: TestWrapper });
+
+      await waitFor(() => {
+        expect(result.current.hasPermission(PERMISSIONS.USER_MANAGEMENT)).toBe(true);
+        expect(result.current.hasPermission(PERMISSIONS.SHOW_CREATE)).toBe(true);
+      });
+    });
   });
 });
 

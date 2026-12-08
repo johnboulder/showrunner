@@ -22,6 +22,7 @@ const mockSupabase = {
     }),
   },
   from: jest.fn(() => mockSupabaseQuery),
+  rpc: jest.fn(),
   channel: jest.fn(() => ({
     on: jest.fn().mockReturnThis(),
     subscribe: jest.fn().mockReturnValue({
@@ -54,6 +55,7 @@ describe('RoleService', () => {
     
     // Ensure from returns the query mock
     mockSupabase.from.mockReturnValue(mockSupabaseQuery);
+    mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
     
     // Create fresh instance with mock supabase client
     roleService = new RoleService(mockSupabase);
@@ -340,9 +342,17 @@ describe('RoleService', () => {
           error: null
         });
 
-        // Mock successful role assignment
-        const mockAssignmentResult = { id: 'assignment-123' };
-        mockSupabaseQuery.single.mockResolvedValue({
+        // Mock successful role assignment via RPC
+        const mockAssignmentResult = {
+          id: 'assignment-123',
+          user_id: adminUserId,
+          role: 'admin',
+          assigned_by: adminUserId,
+          assigned_at: '2026-12-08T00:00:00Z',
+          is_active: true,
+          notes: 'Role confirmation'
+        };
+        mockSupabase.rpc.mockResolvedValueOnce({
           data: mockAssignmentResult,
           error: null
         });
@@ -353,6 +363,68 @@ describe('RoleService', () => {
         expect(result.error).not.toEqual({ 
           message: 'Cannot demote yourself from admin role' 
         });
+      });
+
+      it('should call admin_assign_user_role RPC when assigning producer role', async () => {
+        const adminUserId = 'admin-user-123';
+        const targetUserId = 'target-user-456';
+        mockSupabase.auth.getUser.mockResolvedValue({
+          data: { user: { id: adminUserId } },
+          error: null
+        });
+        mockSupabaseQuery.single.mockResolvedValue({
+          data: { role: 'admin' },
+          error: null
+        });
+        mockSupabase.rpc.mockResolvedValueOnce({
+          data: {
+            id: 'role-row-1',
+            user_id: targetUserId,
+            role: 'producer',
+            assigned_by: adminUserId,
+            assigned_at: '2026-12-08T00:00:00Z',
+            is_active: true,
+            notes: 'Promoted to producer'
+          },
+          error: null
+        });
+
+        const result = await roleService.assignRole(targetUserId, 'producer', 'Promoted to producer');
+
+        expect(mockSupabase.rpc).toHaveBeenCalledWith('admin_assign_user_role', {
+          target_user_id: targetUserId,
+          new_role: 'producer',
+          role_notes: 'Promoted to producer',
+        });
+        expect(result.error).toBeNull();
+        expect(result.data).toMatchObject({
+          id: 'role-row-1',
+          userId: targetUserId,
+          role: 'producer',
+          assignedBy: adminUserId,
+          isActive: true,
+          notes: 'Promoted to producer',
+        });
+      });
+
+      it('should return RPC error cleanly when admin_assign_user_role fails', async () => {
+        const adminUserId = 'admin-user-123';
+        mockSupabase.auth.getUser.mockResolvedValue({
+          data: { user: { id: adminUserId } },
+          error: null
+        });
+        mockSupabaseQuery.single.mockResolvedValue({
+          data: { role: 'admin' },
+          error: null
+        });
+        mockSupabase.rpc.mockResolvedValueOnce({
+          data: null,
+          error: { message: 'Permission denied: admin role required' }
+        });
+
+        const result = await roleService.assignRole('target-user-456', 'producer');
+        expect(result.data).toBeNull();
+        expect(result.error).toEqual({ message: 'Permission denied: admin role required' });
       });
     });
   });
@@ -502,6 +574,36 @@ describe('RoleService', () => {
 
         expect(roles.isAdmin).toBe(true);
         expect(roles.isModerator).toBe(false);
+      });
+
+      it('should include producer global role and set isProducer true even with no org memberships', async () => {
+        mockSupabase.from.mockImplementation((table: string) => {
+          if (table === 'user_roles') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [{ role: 'producer' }], error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'organization_members') {
+            return {
+              select: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  eq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            };
+          }
+          return mockSupabaseQuery;
+        });
+
+        const roles = await roleService.getUserRoles(mockUserId);
+
+        expect(roles.globalRoles).toEqual(['producer']);
+        expect(roles.isProducer).toBe(true);
+        expect(roles.isPerformer).toBe(false);
       });
     });
 

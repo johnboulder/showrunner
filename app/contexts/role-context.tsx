@@ -80,7 +80,7 @@ export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
       } else if (roleSet.globalRoles.length > 0) {
         setRole(roleSet.globalRoles[0]);
       } else if (roleSet.isProducer) {
-        setRole('performer'); // They have org membership but global role is performer
+        setRole('producer');
       } else {
         setRole('performer');
       }
@@ -134,9 +134,13 @@ export const RoleProvider: React.FC<RoleProviderProps> = ({ children }) => {
   const hasPermission = useCallback((permission: Permission): boolean => {
     if (!isAuthenticated) return false;
     
-    const rolePermissions = getRolePermissions(role);
-    return checkPermissionInList(permission, rolePermissions);
-  }, [role, isAuthenticated]);
+    const combinedPermissions: Permission[] = [
+      ...getRolePermissions(role),
+      ...(isProducer ? getRolePermissions('producer') : []),
+      ...(isPerformer ? getRolePermissions('performer') : []),
+    ];
+    return checkPermissionInList(permission, combinedPermissions);
+  }, [role, isProducer, isPerformer, isAuthenticated]);
 
   const hasRole = useCallback((requiredRole: Role): boolean => {
     return role === requiredRole;
