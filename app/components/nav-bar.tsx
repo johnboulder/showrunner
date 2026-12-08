@@ -2,6 +2,7 @@ import { Container, Nav, Navbar, Button, NavDropdown, Badge } from 'react-bootst
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../contexts/supabase-auth-context';
 import { useRole, PERMISSIONS } from '../contexts/role-context';
+import { useOrg } from '../contexts/org-context';
 import { getShowsNavTarget } from '../utils/shows-nav';
 import { OrgSwitcher } from './org-switcher';
 import React from 'react';
@@ -10,7 +11,12 @@ export function NavBar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAuthenticated, signOut, isLoading } = useAuth();
-  const { role, hasPermission, isAdmin, isModerator, isProducer, isPerformer } = useRole();
+  const { role, hasPermission, isAdmin, isProducer, isPerformer, orgMemberships } = useRole();
+  const { activeOrg } = useOrg();
+
+  const isActiveOrgAdmin =
+    isAdmin ||
+    (!!activeOrg && orgMemberships.some((m) => m.orgId === activeOrg.id && m.role === 'producer-admin'));
 
   // Control collapse/expand to avoid Tailwind .collapse conflicts
   const [expanded, setExpanded] = React.useState<boolean>(false);
@@ -112,26 +118,26 @@ export function NavBar() {
                   </NavDropdown.Item>
                   
                   {/* Admin-only dropdown items */}
-                  {(isAdmin || isModerator) && (
+                  {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
                     <>
                       <NavDropdown.Divider />
                       <NavDropdown.Header>Administration</NavDropdown.Header>
-                      
-                      {hasPermission(PERMISSIONS.USER_MANAGEMENT) && (
-                        <NavDropdown.Item as={Link} to="/admin/users" onClick={closeMenu}>
-                          User Management
-                        </NavDropdown.Item>
-                      )}
-                      
-                      {hasPermission(PERMISSIONS.SHOW_MANAGE_ALL) && (
-                        <NavDropdown.Item as={Link} to="/admin/shows" onClick={closeMenu}>
-                          All Shows Management
-                        </NavDropdown.Item>
-                      )}
-                      
-                      {hasPermission(PERMISSIONS.PERFORMER_PROFILES_MANAGE) && (
-                        <NavDropdown.Item as={Link} to="/admin/performers" onClick={closeMenu}>
-                          Performer Management
+                      <NavDropdown.Item as={Link} to="/admin/users" onClick={closeMenu}>
+                        User Management
+                      </NavDropdown.Item>
+                    </>
+                  )}
+
+                  {activeOrg && (
+                    <>
+                      <NavDropdown.Divider />
+                      <NavDropdown.Header>Organization</NavDropdown.Header>
+                      <NavDropdown.Item as={Link} to={`/org/${activeOrg.id}/members`} onClick={closeMenu}>
+                        Organization Members
+                      </NavDropdown.Item>
+                      {isActiveOrgAdmin && (
+                        <NavDropdown.Item as={Link} to={`/org/${activeOrg.id}/settings`} onClick={closeMenu}>
+                          Organization Settings
                         </NavDropdown.Item>
                       )}
                     </>

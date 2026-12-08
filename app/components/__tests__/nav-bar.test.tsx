@@ -26,6 +26,7 @@ const mockAuth = {
 const mockRole = {
   role: 'producer' as Role,
   isLoading: false,
+  orgMemberships: [] as Array<{ orgId: string; orgName: string; role: 'producer-admin' | 'producer-user' }>,
   hasRole: jest.fn(),
   hasRoleOrHigher: jest.fn(),
   hasPermission: jest.fn(),
@@ -36,6 +37,13 @@ const mockRole = {
   isModerator: false,
   isProducer: true,
   isPerformer: false
+};
+
+const mockOrg = {
+  activeOrg: null as { id: string; name: string } | null,
+  organizations: [] as Array<{ id: string; name: string }>,
+  setActiveOrg: jest.fn(),
+  isLoading: false,
 };
 
 // Mock the hooks
@@ -54,7 +62,7 @@ jest.mock('../../contexts/role-context', () => ({
 }));
 
 jest.mock('../../contexts/org-context', () => ({
-  useOrg: () => ({ activeOrg: null, organizations: [], setActiveOrg: jest.fn(), isLoading: false }),
+  useOrg: () => mockOrg,
 }));
 
 // Mock console.error for sign out error testing
@@ -96,11 +104,14 @@ describe('NavBar Component', () => {
     
     mockRole.role = 'producer';
     mockRole.isLoading = false;
+    mockRole.orgMemberships = [];
     mockRole.hasPermission.mockReturnValue(false);
     mockRole.isAdmin = false;
     mockRole.isModerator = false;
     mockRole.isProducer = true;
     mockRole.isPerformer = false;
+    mockOrg.activeOrg = null;
+    mockOrg.organizations = [];
   });
 
   afterAll(() => {
@@ -418,7 +429,7 @@ describe('NavBar Component', () => {
       expect(userMgmtLinks).toHaveLength(2); // One in nav, one in dropdown
     });
 
-    it('should show admin section for moderator users', async () => {
+    it('should not show dead admin links or empty Administration header for moderator users', async () => {
       const user = userEvent.setup();
       mockRole.isModerator = true;
       mockRole.hasPermission.mockImplementation((permission: Permission) => 
@@ -433,8 +444,9 @@ describe('NavBar Component', () => {
 
       await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
       
-      expect(screen.getByText('Administration')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'All Shows Management' })).toBeInTheDocument();
+      expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'All Shows Management' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Performer Management' })).not.toBeInTheDocument();
     });
 
     it('should hide admin section for regular users', async () => {
@@ -453,12 +465,10 @@ describe('NavBar Component', () => {
       expect(screen.queryByText('Administration')).not.toBeInTheDocument();
     });
 
-    it('should show performer management for users with permission', async () => {
+    it('should not render dead /admin/shows or /admin/performers links even for admin', async () => {
       const user = userEvent.setup();
       mockRole.isAdmin = true;
-      mockRole.hasPermission.mockImplementation((permission: Permission) => 
-        permission.resource === 'performer-profiles' && permission.action === 'manage'
-      );
+      mockRole.hasPermission.mockReturnValue(true);
 
       render(
         <TestWrapper>
@@ -468,7 +478,8 @@ describe('NavBar Component', () => {
 
       await user.click(screen.getByRole('button', { name: 'admin@example.com' }));
       
-      expect(screen.getByRole('link', { name: 'Performer Management' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'All Shows Management' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Performer Management' })).not.toBeInTheDocument();
     });
   });
 
@@ -805,6 +816,90 @@ describe('NavBar Component', () => {
 
       const showsLink = screen.getByText('Shows');
       expect(showsLink.closest('a')).toHaveAttribute('href', '/shows/producing');
+    });
+  });
+
+  describe('Organization Dropdown Links & Role Regression Matrix', () => {
+    it('shows Organization Members and Organization Settings for producer-admin of activeOrg', async () => {
+      const user = userEvent.setup();
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'u1', email: 'pa@test.com' };
+      mockRole.role = 'producer';
+      mockRole.isProducer = true;
+      mockRole.orgMemberships = [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-admin' }];
+      mockOrg.activeOrg = { id: 'org-1', name: 'Test Org' };
+
+      render(<TestWrapper><NavBar /></TestWrapper>);
+
+      expect(screen.getByText('Producer')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'pa@test.com' }));
+
+      expect(screen.getByRole('link', { name: 'Organization Members' })).toHaveAttribute('href', '/org/org-1/members');
+      expect(screen.getByRole('link', { name: 'Organization Settings' })).toHaveAttribute('href', '/org/org-1/settings');
+    });
+
+    it('shows Organization Members but hides Organization Settings for producer-user of activeOrg', async () => {
+      const user = userEvent.setup();
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'u2', email: 'pu@test.com' };
+      mockRole.role = 'producer';
+      mockRole.isProducer = true;
+      mockRole.orgMemberships = [{ orgId: 'org-1', orgName: 'Test Org', role: 'producer-user' }];
+      mockOrg.activeOrg = { id: 'org-1', name: 'Test Org' };
+
+      render(<TestWrapper><NavBar /></TestWrapper>);
+
+      await user.click(screen.getByRole('button', { name: 'pu@test.com' }));
+
+      expect(screen.getByRole('link', { name: 'Organization Members' })).toHaveAttribute('href', '/org/org-1/members');
+      expect(screen.queryByRole('link', { name: 'Organization Settings' })).not.toBeInTheDocument();
+    });
+
+    it('shows Organization Settings for global admin even without producer-admin membership', async () => {
+      const user = userEvent.setup();
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'u3', email: 'admin@test.com' };
+      mockRole.role = 'admin';
+      mockRole.isAdmin = true;
+      mockRole.hasPermission.mockImplementation((p: Permission) => p.resource === 'users' && p.action === 'manage');
+      mockOrg.activeOrg = { id: 'org-1', name: 'Test Org' };
+
+      render(<TestWrapper><NavBar /></TestWrapper>);
+
+      expect(screen.getByText('Admin')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'admin@test.com' }));
+
+      expect(screen.getByRole('link', { name: 'Organization Members' })).toHaveAttribute('href', '/org/org-1/members');
+      expect(screen.getByRole('link', { name: 'Organization Settings' })).toHaveAttribute('href', '/org/org-1/settings');
+    });
+
+    it('renders correct badge and nav links for moderator, performer, and producer+performer', () => {
+      // Moderator
+      mockAuth.isAuthenticated = true;
+      mockAuth.user = { id: 'm1', email: 'mod@test.com' };
+      mockRole.role = 'moderator';
+      mockRole.isModerator = true;
+      mockRole.isProducer = false;
+      const { rerender } = render(<TestWrapper><NavBar /></TestWrapper>);
+      expect(screen.getByText('Moderator')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'User Management' })).not.toBeInTheDocument();
+
+      // Performer-only
+      mockRole.role = 'performer';
+      mockRole.isModerator = false;
+      mockRole.isPerformer = true;
+      rerender(<TestWrapper><NavBar /></TestWrapper>);
+      expect(screen.getByText('Performer')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Shows' })).toHaveAttribute('href', '/shows/performing');
+      expect(screen.queryByRole('link', { name: 'User Management' })).not.toBeInTheDocument();
+
+      // Producer + Performer
+      mockRole.role = 'producer';
+      mockRole.isProducer = true;
+      mockRole.isPerformer = true;
+      rerender(<TestWrapper><NavBar /></TestWrapper>);
+      expect(screen.getByText('Producer')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Shows' })).toBeInTheDocument();
     });
   });
 });
