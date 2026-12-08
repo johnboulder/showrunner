@@ -22,6 +22,7 @@ const mockSupabase = {
     }),
   },
   from: jest.fn(() => mockSupabaseQuery),
+  rpc: jest.fn(),
 };
 
 import { OrgService } from '../org-service';
@@ -188,28 +189,62 @@ describe('OrgService', () => {
   // --- T011: Organization Membership ---
 
   describe('getOrgMembers', () => {
-    it('should return active members of an organization', async () => {
-      const members = [
-        { id: 'mem-1', org_id: 'org-1', user_id: 'user-1', role: 'producer-admin', is_active: true },
-        { id: 'mem-2', org_id: 'org-1', user_id: 'user-2', role: 'producer-user', is_active: true },
+    it('should return active members with emails via get_org_members_with_users RPC', async () => {
+      const rpcRows = [
+        {
+          id: 'mem-1',
+          org_id: 'org-1',
+          user_id: 'user-1',
+          email: 'admin@example.com',
+          role: 'producer-admin',
+          is_active: true,
+          joined_at: '2026-01-01T00:00:00Z',
+          invited_by: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'mem-2',
+          org_id: 'org-1',
+          user_id: 'user-2',
+          email: 'member@example.com',
+          role: 'producer-user',
+          is_active: true,
+          joined_at: '2026-01-02T00:00:00Z',
+          invited_by: 'user-1',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-02T00:00:00Z',
+        },
       ];
-      mockSupabaseQuery.order.mockResolvedValueOnce({ data: members, error: null });
+      mockSupabase.rpc.mockResolvedValueOnce({ data: rpcRows, error: null });
 
       const result = await orgService.getOrgMembers('org-1');
 
-      expect(result.data).toEqual(members);
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('get_org_members_with_users', {
+        target_org_id: 'org-1',
+      });
       expect(result.error).toBeNull();
-      expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('org_id', 'org-1');
-      expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('is_active', true);
+      expect(result.data).toHaveLength(2);
+      expect(result.data?.[0].user).toEqual({ id: 'user-1', email: 'admin@example.com' });
+      expect(result.data?.[1].user).toEqual({ id: 'user-2', email: 'member@example.com' });
     });
 
     it('should return empty array when no members found', async () => {
-      mockSupabaseQuery.order.mockResolvedValueOnce({ data: [], error: null });
+      mockSupabase.rpc.mockResolvedValueOnce({ data: [], error: null });
 
       const result = await orgService.getOrgMembers('org-1');
 
       expect(result.data).toEqual([]);
       expect(result.error).toBeNull();
+    });
+
+    it('should return error when RPC fails', async () => {
+      mockSupabase.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Permission denied' } });
+
+      const result = await orgService.getOrgMembers('org-1');
+
+      expect(result.data).toBeNull();
+      expect(result.error).toEqual({ message: 'Permission denied' });
     });
   });
 
@@ -325,47 +360,29 @@ describe('OrgService', () => {
   });
 
   describe('acceptInvitation', () => {
-    it('should accept an invitation by token', async () => {
+    it('should accept an invitation by token via accept_org_invitation RPC', async () => {
       const member = { id: 'mem-1', org_id: 'org-1', user_id: 'user-123', role: 'producer-user', is_active: true };
-      // First call: find the invitation
-      mockSupabaseQuery.single.mockResolvedValueOnce({
-        data: { id: 'inv-1', org_id: 'org-1', role: 'producer-user', status: 'pending', expires_at: '2099-12-31' },
-        error: null,
-      });
-      // Second call: insert member
-      mockSupabaseQuery.single.mockResolvedValueOnce({ data: member, error: null });
-      // Third call: update invitation status
-      mockSupabaseQuery.single.mockResolvedValueOnce({ data: { id: 'inv-1', status: 'accepted' }, error: null });
+      mockSupabase.rpc.mockResolvedValueOnce({ data: member, error: null });
 
       const result = await orgService.acceptInvitation('valid-token');
 
-      expect(result.data).toBeTruthy();
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('accept_org_invitation', {
+        invite_token: 'valid-token',
+      });
+      expect(result.data).toEqual(member);
       expect(result.error).toBeNull();
     });
 
-    it('should fail for expired invitation', async () => {
-      mockSupabaseQuery.single.mockResolvedValueOnce({
-        data: { id: 'inv-1', org_id: 'org-1', role: 'producer-user', status: 'pending', expires_at: '2020-01-01' },
-        error: null,
+    it('should return RPC error when accept_org_invitation fails', async () => {
+      mockSupabase.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Invitation has expired' },
       });
 
       const result = await orgService.acceptInvitation('expired-token');
 
       expect(result.data).toBeNull();
-      expect(result.error).toBeTruthy();
-      expect(result.error.message).toContain('expired');
-    });
-
-    it('should fail for revoked invitation', async () => {
-      mockSupabaseQuery.single.mockResolvedValueOnce({
-        data: { id: 'inv-1', org_id: 'org-1', status: 'revoked', expires_at: '2099-12-31' },
-        error: null,
-      });
-
-      const result = await orgService.acceptInvitation('revoked-token');
-
-      expect(result.data).toBeNull();
-      expect(result.error).toBeTruthy();
+      expect(result.error).toEqual({ message: 'Invitation has expired' });
     });
 
     it('should fail when user is not authenticated', async () => {
@@ -374,7 +391,8 @@ describe('OrgService', () => {
       const result = await orgService.acceptInvitation('some-token');
 
       expect(result.data).toBeNull();
-      expect(result.error).toBeTruthy();
+      expect(result.error).toEqual({ message: 'User not authenticated' });
+      expect(mockSupabase.rpc).not.toHaveBeenCalled();
     });
   });
 });

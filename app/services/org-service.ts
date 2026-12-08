@@ -103,14 +103,28 @@ export class OrgService {
   // --- Membership Management (T020) ---
 
   async getOrgMembers(orgId: string): Promise<{ data: OrganizationMember[] | null; error: any }> {
-    const { data, error } = await this.supabaseClient
-      .from('organization_members')
-      .select('*')
-      .eq('org_id', orgId)
-      .eq('is_active', true)
-      .order('joined_at');
+    const { data, error } = await this.supabaseClient.rpc('get_org_members_with_users', {
+      target_org_id: orgId,
+    });
 
-    return { data: data ?? [], error };
+    if (error) {
+      return { data: null, error };
+    }
+
+    const members: OrganizationMember[] = (data ?? []).map((row: any) => ({
+      id: row.id,
+      org_id: row.org_id,
+      user_id: row.user_id,
+      role: row.role,
+      is_active: row.is_active,
+      joined_at: row.joined_at,
+      invited_by: row.invited_by,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      user: { id: row.user_id, email: row.email ?? row.user_id },
+    }));
+
+    return { data: members, error: null };
   }
 
   async updateMemberRole(memberId: string, role: OrgRole): Promise<{ data: OrganizationMember | null; error: any }> {
@@ -192,53 +206,15 @@ export class OrgService {
       return { data: null, error: { message: 'User not authenticated' } };
     }
 
-    // Find the invitation by token
-    const { data: invitation, error: findError } = await this.supabaseClient
-      .from('org_invitations')
-      .select('*')
-      .eq('token', token)
-      .single();
+    const { data, error } = await this.supabaseClient.rpc('accept_org_invitation', {
+      invite_token: token,
+    });
 
-    if (findError || !invitation) {
-      return { data: null, error: findError ?? { message: 'Invitation not found' } };
+    if (error) {
+      return { data: null, error };
     }
 
-    // Check if already revoked
-    if (invitation.status !== 'pending') {
-      return { data: null, error: { message: `Invitation is ${invitation.status}` } };
-    }
-
-    // Check expiry
-    if (new Date(invitation.expires_at) < new Date()) {
-      return { data: null, error: { message: 'Invitation has expired' } };
-    }
-
-    // Create the membership
-    const { data: member, error: memberError } = await this.supabaseClient
-      .from('organization_members')
-      .insert({
-        org_id: invitation.org_id,
-        user_id: userId,
-        role: invitation.role,
-        is_active: true,
-        invited_by: invitation.invited_by,
-      })
-      .select()
-      .single();
-
-    if (memberError) {
-      return { data: null, error: memberError };
-    }
-
-    // Mark invitation as accepted
-    await this.supabaseClient
-      .from('org_invitations')
-      .update({ status: 'accepted', accepted_at: new Date().toISOString() })
-      .eq('id', invitation.id)
-      .select()
-      .single();
-
-    return { data: member, error: null };
+    return { data, error: null };
   }
 }
 
