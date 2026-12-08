@@ -21,6 +21,18 @@ async function login(page: Page) {
   await page.locator('form').getByRole('button', { name: /sign in/i }).click();
 
   await page.waitForURL(/\/shows\/producing/, { timeout: 15000 });
+  await page.waitForLoadState('networkidle');
+
+  // Ensure the user's own organization is selected if multiple orgs are visible (e.g. for admin users)
+  const emailPrefix = TEST_EMAIL.split('@')[0];
+  const orgSwitcher = page.locator('#org-switcher');
+  if (await orgSwitcher.isVisible().catch(() => false)) {
+    const currentText = await orgSwitcher.textContent();
+    if (currentText && !currentText.includes(emailPrefix)) {
+      await orgSwitcher.click();
+      await orgSwitcher.locator('..').locator('.dropdown-menu').getByText(emailPrefix, { exact: false }).click();
+    }
+  }
 }
 
 test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & Cross-Column DnD', () => {
@@ -185,9 +197,17 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
     await page.getByRole('option', { name: new RegExp(perfB) }).click();
     await expect(page.getByTestId('to-book-drawer').getByText(perfB)).toBeVisible({ timeout: 10000 });
 
-    // Move perfA down via button
+    // Wait for both optimistic adds to persist with real UUIDs before reordering
+    await expect(
+      page.getByTestId('to-book-drawer').locator('.to-book-card:not([data-testid*="temp-"])')
+    ).toHaveCount(2, { timeout: 10000 });
+
+    // Move perfA down via button and wait for the PATCH request to complete
+    const patchPromise = page.waitForResponse(
+      (res) => res.url().includes('show_to_book_performers') && res.request().method() === 'PATCH' && res.ok()
+    );
     await page.getByRole('button', { name: `Move ${perfA} down` }).click();
-    await expect(page.getByText('Saved')).toBeVisible({ timeout: 10000 });
+    await patchPromise;
 
     const cardsBeforeReload = page.getByTestId('to-book-drawer').locator('.to-book-card');
     await expect(cardsBeforeReload.nth(0)).toContainText(perfB);

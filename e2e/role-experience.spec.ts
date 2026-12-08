@@ -9,10 +9,13 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || '';
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-// Admin client for user creation/cleanup
-const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+// Admin client for user creation/cleanup (requires SUPABASE_SERVICE_ROLE_KEY)
+const adminClient =
+  supabaseUrl && serviceRoleKey
+    ? createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      })
+    : null;
 
 // Test credentials
 const PRODUCER_EMAIL = 'producer-test@example.com';
@@ -28,6 +31,7 @@ async function ensureTestUser(
   password: string
 ): Promise<string> {
   // Check if user already exists from a previous run
+  if (!adminClient) throw new Error('SUPABASE_SERVICE_ROLE_KEY is required');
   const { data: listing } = await adminClient.auth.admin.listUsers();
   const existing = listing?.users?.find((u) => u.email === email);
   if (existing) return existing.id;
@@ -73,8 +77,9 @@ test.describe('Producer-Only Experience', () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async () => {
+    test.skip(!adminClient, 'Requires SUPABASE_SERVICE_ROLE_KEY in .env.e2e');
     // Create or reuse a fresh user — the signup trigger gives them an org +
-    // producer-admin membership but no global role, so they are producer-only.
+    // producer-admin membership + producer global role.
     producerUserId = await ensureTestUser(PRODUCER_EMAIL, PRODUCER_PASSWORD);
   });
 
@@ -161,11 +166,12 @@ test.describe('Admin Experience', () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async () => {
+    test.skip(!adminClient, 'Requires SUPABASE_SERVICE_ROLE_KEY in .env.e2e');
     // Create or reuse user — trigger gives them org + producer-admin
     adminUserId = await ensureTestUser(ADMIN_EMAIL, ADMIN_PASSWORD);
 
     // Ensure admin global role exists (upsert-like: insert only if absent)
-    const { data: existingRole } = await adminClient
+    const { data: existingRole } = await adminClient!
       .from('user_roles')
       .select('id')
       .eq('user_id', adminUserId)
@@ -173,7 +179,7 @@ test.describe('Admin Experience', () => {
       .maybeSingle();
 
     if (!existingRole) {
-      const { error } = await adminClient.from('user_roles').insert({
+      const { error } = await adminClient!.from('user_roles').insert({
         user_id: adminUserId,
         role: 'admin',
         is_active: true,
