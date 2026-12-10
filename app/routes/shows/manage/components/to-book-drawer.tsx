@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Badge, Button } from 'react-bootstrap';
-import { FaArrowDown, FaArrowUp, FaChevronLeft, FaGripVertical, FaTimes } from 'react-icons/fa';
+import { FaChevronLeft, FaGripVertical, FaTimes } from 'react-icons/fa';
 import type { ShowToBookPerformer } from '~/services/shows-service';
 import type { PerformerProfile } from '~/services/performer-service';
 import type { PerformerStats } from '../utils/performer-stats';
@@ -20,6 +20,30 @@ export interface ToBookDrawerProps {
   onReorderItems?: (fromIndex: number, toIndex: number) => void;
 }
 
+export function resolveTargetIndex(fromIndex: number, insertAt: number): number | null {
+  if (insertAt === fromIndex || insertAt === fromIndex + 1) {
+    return null;
+  }
+  return insertAt > fromIndex ? insertAt - 1 : insertAt;
+}
+
+export function getInsertionIndexForCard(cardEl: HTMLElement, idx: number, clientY: number): number {
+  const rect = cardEl.getBoundingClientRect();
+  const midpoint = rect.top + rect.height / 2;
+  return clientY < midpoint ? idx : idx + 1;
+}
+
+export function getInsertionIndexForList(listEl: HTMLElement, clientY: number): number {
+  const cards = listEl.querySelectorAll<HTMLElement>('.to-book-card');
+  for (let i = 0; i < cards.length; i += 1) {
+    const rect = cards[i].getBoundingClientRect();
+    if (clientY < rect.top + rect.height / 2) {
+      return i;
+    }
+  }
+  return cards.length;
+}
+
 export function ToBookDrawer({
   open,
   onToggle,
@@ -35,7 +59,7 @@ export function ToBookDrawer({
 }: ToBookDrawerProps) {
   const existingIds = useMemo(() => new Set(items.map((item) => item.performer_id)), [items]);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [insertionIndex, setInsertionIndex] = useState<number | null>(null);
 
   if (!open) {
     return null;
@@ -77,7 +101,33 @@ export function ToBookDrawer({
         </div>
       )}
 
-      <div className="to-book-drawer-list">
+      <div
+        className="to-book-drawer-list"
+        onDragOver={(e) => {
+          if (!readOnly && onReorderItems && draggedIndex !== null) {
+            e.preventDefault();
+            setInsertionIndex(getInsertionIndexForList(e.currentTarget, e.clientY));
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setInsertionIndex(null);
+          }
+        }}
+        onDrop={(e) => {
+          if (!readOnly && onReorderItems && draggedIndex !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextInsertion = insertionIndex ?? getInsertionIndexForList(e.currentTarget, e.clientY);
+            const targetIndex = resolveTargetIndex(draggedIndex, nextInsertion);
+            if (targetIndex !== null) {
+              onReorderItems(draggedIndex, targetIndex);
+            }
+            setDraggedIndex(null);
+            setInsertionIndex(null);
+          }
+        }}
+      >
         {items.length === 0 ? (
           <div className="text-muted small text-center py-3 px-2">
             Add performers you want to book, then drag them onto any date.
@@ -85,23 +135,38 @@ export function ToBookDrawer({
         ) : (
           items.map((item, idx) => {
             const stageName = item.performer_profile?.stage_name || 'Unnamed Performer';
-            const isDropTarget = dragOverIndex === idx && draggedIndex !== idx;
+            const isNoOpInsertion =
+              draggedIndex !== null &&
+              (insertionIndex === draggedIndex || insertionIndex === draggedIndex + 1);
+            const showDropBefore = !isNoOpInsertion && insertionIndex === idx;
+            const showDropAfter =
+              !isNoOpInsertion && idx === items.length - 1 && insertionIndex === items.length;
+            const isDragging = draggedIndex === idx;
+            const cardClassName = [
+              'to-book-card',
+              isDragging ? 'to-book-card-dragging' : '',
+              showDropBefore ? 'to-book-card-drop-before' : '',
+              showDropAfter ? 'to-book-card-drop-after' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
             return (
               <div
                 key={item.id}
-                className={`to-book-card${isDropTarget ? ' to-book-card-drop-target' : ''}`}
+                className={cardClassName}
                 data-testid={`to-book-card-${item.id}`}
                 tabIndex={!readOnly && onReorderItems ? 0 : undefined}
                 draggable={!readOnly}
                 onDragStart={(e) => {
                   if (!readOnly) {
                     setDraggedIndex(idx);
+                    setInsertionIndex(null);
                     onDragStartItem(item, e);
                   }
                 }}
                 onDragEnd={() => {
                   setDraggedIndex(null);
-                  setDragOverIndex(null);
+                  setInsertionIndex(null);
                   if (!readOnly) {
                     onDragEndItem();
                   }
@@ -110,18 +175,20 @@ export function ToBookDrawer({
                   if (!readOnly && onReorderItems && draggedIndex !== null) {
                     e.preventDefault();
                     e.stopPropagation();
-                    setDragOverIndex(idx);
+                    setInsertionIndex(getInsertionIndexForCard(e.currentTarget, idx, e.clientY));
                   }
                 }}
                 onDrop={(e) => {
                   if (!readOnly && onReorderItems && draggedIndex !== null) {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (draggedIndex !== idx) {
-                      onReorderItems(draggedIndex, idx);
+                    const nextInsertion = getInsertionIndexForCard(e.currentTarget, idx, e.clientY);
+                    const targetIndex = resolveTargetIndex(draggedIndex, nextInsertion);
+                    if (targetIndex !== null) {
+                      onReorderItems(draggedIndex, targetIndex);
                     }
                     setDraggedIndex(null);
-                    setDragOverIndex(null);
+                    setInsertionIndex(null);
                   }
                 }}
                 onKeyDown={(e) => {
@@ -142,30 +209,6 @@ export function ToBookDrawer({
                 <span className="flex-grow-1 text-truncate" title={stageName}>
                   {stageName}
                 </span>
-                {!readOnly && onReorderItems && (
-                  <div className="d-flex align-items-center gap-1 flex-shrink-0">
-                    <button
-                      type="button"
-                      className="btn btn-link btn-sm p-0 text-muted"
-                      aria-label={`Move ${stageName} up`}
-                      title="Move up (Alt+Up)"
-                      disabled={idx === 0}
-                      onClick={() => onReorderItems(idx, idx - 1)}
-                    >
-                      <FaArrowUp aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-link btn-sm p-0 text-muted"
-                      aria-label={`Move ${stageName} down`}
-                      title="Move down (Alt+Down)"
-                      disabled={idx === items.length - 1}
-                      onClick={() => onReorderItems(idx, idx + 1)}
-                    >
-                      <FaArrowDown aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
                 {!readOnly && (
                   <button
                     type="button"

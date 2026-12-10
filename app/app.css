@@ -101,6 +101,7 @@ body {
 }
 
 .to-book-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -116,10 +117,32 @@ body {
   cursor: grabbing;
 }
 
-.to-book-card-drop-target {
-  border-color: #2563eb;
-  background: #eff6ff;
+.to-book-card-dragging {
+  opacity: 0.45;
 }
+
+.to-book-card-drop-before::before,
+.to-book-card-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #2563eb;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.to-book-card-drop-before::before {
+  top: -4.5px;
+}
+
+.to-book-card-drop-after::after {
+  bottom: -4.5px;
+}
+
 
 .schedule-sheet-table {
   width: max-content;
