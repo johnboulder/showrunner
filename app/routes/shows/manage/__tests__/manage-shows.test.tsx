@@ -1124,7 +1124,35 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /To Book \(2\)/i })).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /To Book \(2\)/i }));
 
-    await user.click(screen.getByRole('button', { name: 'Move Alice Comic down' }));
+    const mockCardsAndDragToBottom = (fromIdx: number, toIdx: number) => {
+      const cards = screen.getAllByTestId(/^to-book-card-/);
+      cards.forEach((card, i) => {
+        card.getBoundingClientRect = () => ({
+          top: i * 40,
+          height: 34,
+          bottom: i * 40 + 34,
+          left: 0,
+          right: 200,
+          width: 200,
+          x: 0,
+          y: i * 40,
+          toJSON: () => {},
+        });
+      });
+      const clientY = toIdx * 40 + 25;
+      const dt = { effectAllowed: 'move', dropEffect: 'move', setData: jest.fn(), getData: jest.fn() };
+      fireEvent.dragStart(cards[fromIdx], { dataTransfer: dt });
+      const dragOverEvt = new Event('dragover', { bubbles: true, cancelable: true });
+      Object.defineProperty(dragOverEvt, 'clientY', { value: clientY });
+      Object.defineProperty(dragOverEvt, 'dataTransfer', { value: dt });
+      fireEvent(cards[toIdx], dragOverEvt);
+      const dropEvt = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(dropEvt, 'clientY', { value: clientY });
+      Object.defineProperty(dropEvt, 'dataTransfer', { value: dt });
+      fireEvent(cards[toIdx], dropEvt);
+    };
+
+    mockCardsAndDragToBottom(0, 1);
 
     await waitFor(() => {
       expect(mockShows.reorderToBookPerformers).toHaveBeenCalledWith([
@@ -1139,7 +1167,7 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
 
     // Now simulate failure -> rollback + error alert
     mockShows.reorderToBookPerformers.mockResolvedValueOnce({ error: { message: 'Reorder failed' } });
-    await user.click(screen.getByRole('button', { name: 'Move Bob Laughs down' }));
+    mockCardsAndDragToBottom(0, 1);
 
     expect(await screen.findByTestId('error-alert')).toHaveTextContent('Reorder failed');
     const cardsAfterRollback = screen.getAllByTestId(/^to-book-card-/);

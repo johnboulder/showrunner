@@ -202,16 +202,33 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
       page.getByTestId('to-book-drawer').locator('.to-book-card:not([data-testid*="temp-"])')
     ).toHaveCount(2, { timeout: 10000 });
 
-    // Move perfA down via button and wait for the PATCH request to complete
-    const patchPromise = page.waitForResponse(
+    // Verify no up/down arrow buttons exist
+    await expect(page.getByTestId('to-book-drawer').getByRole('button', { name: /^Move /i })).toHaveCount(0);
+
+    const cards = page.getByTestId('to-book-drawer').locator('.to-book-card');
+    const card1Box = await cards.nth(1).boundingBox();
+    expect(card1Box).not.toBeNull();
+
+    // Verify between-row drop indicator class appears during dragover on bottom half of card 1
+    await cards.nth(0).dispatchEvent('dragstart', { dataTransfer: {} });
+    await cards.nth(1).dispatchEvent('dragover', {
+      clientX: card1Box!.x + card1Box!.width / 2,
+      clientY: card1Box!.y + card1Box!.height * 0.8,
+    });
+    await expect(cards.nth(1)).toHaveClass(/to-book-card-drop-after/);
+    await cards.nth(0).dispatchEvent('dragend');
+
+    // Drag perfA (index 0) onto bottom half of perfB (index 1) and wait for PATCH
+    const patchDownPromise = page.waitForResponse(
       (res) => res.url().includes('show_to_book_performers') && res.request().method() === 'PATCH' && res.ok()
     );
-    await page.getByRole('button', { name: `Move ${perfA} down` }).click();
-    await patchPromise;
+    await cards.nth(0).dragTo(cards.nth(1), {
+      targetPosition: { x: card1Box!.width / 2, y: card1Box!.height * 0.8 },
+    });
+    await patchDownPromise;
 
-    const cardsBeforeReload = page.getByTestId('to-book-drawer').locator('.to-book-card');
-    await expect(cardsBeforeReload.nth(0)).toContainText(perfB);
-    await expect(cardsBeforeReload.nth(1)).toContainText(perfA);
+    await expect(cards.nth(0)).toContainText(perfB);
+    await expect(cards.nth(1)).toContainText(perfA);
 
     // Reload and verify persisted order
     await page.reload();
@@ -219,5 +236,19 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
     const cardsAfterReload = page.getByTestId('to-book-drawer').locator('.to-book-card');
     await expect(cardsAfterReload.nth(0)).toContainText(perfB, { timeout: 10000 });
     await expect(cardsAfterReload.nth(1)).toContainText(perfA, { timeout: 10000 });
+
+    // Drag perfA (index 1) upward onto top half of perfB (index 0) and verify consistent placement
+    const card0Box = await cardsAfterReload.nth(0).boundingBox();
+    expect(card0Box).not.toBeNull();
+    const patchUpPromise = page.waitForResponse(
+      (res) => res.url().includes('show_to_book_performers') && res.request().method() === 'PATCH' && res.ok()
+    );
+    await cardsAfterReload.nth(1).dragTo(cardsAfterReload.nth(0), {
+      targetPosition: { x: card0Box!.width / 2, y: card0Box!.height * 0.2 },
+    });
+    await patchUpPromise;
+
+    await expect(cardsAfterReload.nth(0)).toContainText(perfA);
+    await expect(cardsAfterReload.nth(1)).toContainText(perfB);
   });
 });

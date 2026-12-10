@@ -542,7 +542,42 @@ describe('ScheduleSheet', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /To Book \(2\)/i }));
-    await user.click(screen.getByRole('button', { name: 'Move Alice down' }));
+
+    const card0 = screen.getByTestId('to-book-card-tb-1');
+    const card1 = screen.getByTestId('to-book-card-tb-2');
+    card0.getBoundingClientRect = () => ({
+      top: 0,
+      height: 34,
+      bottom: 34,
+      left: 0,
+      right: 200,
+      width: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    card1.getBoundingClientRect = () => ({
+      top: 40,
+      height: 34,
+      bottom: 74,
+      left: 0,
+      right: 200,
+      width: 200,
+      x: 0,
+      y: 40,
+      toJSON: () => {},
+    });
+
+    const reorderDataTransfer = { effectAllowed: 'move', dropEffect: 'move', setData: jest.fn(), getData: jest.fn() };
+    fireEvent.dragStart(card0, { dataTransfer: reorderDataTransfer });
+    const dragOverEvt = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvt, 'clientY', { value: 65 });
+    Object.defineProperty(dragOverEvt, 'dataTransfer', { value: reorderDataTransfer });
+    fireEvent(card1, dragOverEvt);
+    const dropEvt = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvt, 'clientY', { value: 65 });
+    Object.defineProperty(dropEvt, 'dataTransfer', { value: reorderDataTransfer });
+    fireEvent(card1, dropEvt);
     expect(onReorderToBookPerformers).toHaveBeenCalledWith(0, 1);
 
     const drawerCard = screen.getByTestId('to-book-card-tb-1');
