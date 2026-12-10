@@ -30,7 +30,12 @@ async function login(page: Page) {
     const currentText = await orgSwitcher.textContent();
     if (currentText && !currentText.includes(emailPrefix)) {
       await orgSwitcher.click();
-      await orgSwitcher.locator('..').locator('.dropdown-menu').getByText(emailPrefix, { exact: false }).click();
+      const matchingOrg = orgSwitcher.locator('..').locator('.dropdown-menu').getByText(emailPrefix, { exact: false });
+      if ((await matchingOrg.count()) > 0) {
+        await matchingOrg.first().click();
+      } else {
+        await orgSwitcher.click();
+      }
     }
   }
 }
@@ -210,13 +215,26 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
     expect(card1Box).not.toBeNull();
 
     // Verify between-row drop indicator class appears during dragover on bottom half of card 1
-    await cards.nth(0).dispatchEvent('dragstart', { dataTransfer: {} });
-    await cards.nth(1).dispatchEvent('dragover', {
-      clientX: card1Box!.x + card1Box!.width / 2,
-      clientY: card1Box!.y + card1Box!.height * 0.8,
+    await page.evaluate(() => {
+      const cardList = document.querySelectorAll('[data-testid="to-book-drawer"] .to-book-card');
+      if (cardList.length < 2) return;
+      cardList[0].dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
     });
+    await page.evaluate(
+      ({ clientX, clientY }) => {
+        const cardList = document.querySelectorAll('[data-testid="to-book-drawer"] .to-book-card');
+        if (cardList.length < 2) return;
+        cardList[1].dispatchEvent(
+          new DragEvent('dragover', { bubbles: true, cancelable: true, clientX, clientY, dataTransfer: new DataTransfer() })
+        );
+      },
+      { clientX: card1Box!.x + card1Box!.width / 2, clientY: card1Box!.y + card1Box!.height * 0.8 }
+    );
     await expect(cards.nth(1)).toHaveClass(/to-book-card-drop-after/);
     await cards.nth(0).dispatchEvent('dragend');
+
+    // Close typeahead menu if open so it does not intercept pointer events during drag
+    await page.keyboard.press('Escape');
 
     // Drag perfA (index 0) onto bottom half of perfB (index 1) and wait for PATCH
     const patchDownPromise = page.waitForResponse(
@@ -238,6 +256,7 @@ test.describe('Booking Templates, Call Time/Address Settings, To Book Drawer & C
     await expect(cardsAfterReload.nth(1)).toContainText(perfA, { timeout: 10000 });
 
     // Drag perfA (index 1) upward onto top half of perfB (index 0) and verify consistent placement
+    await page.keyboard.press('Escape');
     const card0Box = await cardsAfterReload.nth(0).boundingBox();
     expect(card0Box).not.toBeNull();
     const patchUpPromise = page.waitForResponse(
