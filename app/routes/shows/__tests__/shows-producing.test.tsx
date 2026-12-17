@@ -223,4 +223,39 @@ describe('Shows Producing Page', () => {
     renderWithRouter();
     expect(await screen.findByText(/my shows/i)).toBeInTheDocument();
   });
+
+  it('displays an error alert when creating a show without an active organization', async () => {
+    mockUseOrg.activeOrg = null;
+    renderWithRouter();
+
+    fireEvent.click(await screen.findByRole('button', { name: /\+ create new show/i }));
+    fireEvent.change(screen.getByPlaceholderText(/enter show title/i), {
+      target: { value: 'Orphaned Show' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^create show$/i }));
+
+    expect(
+      await screen.findByText('No active organization found for your account. Please refresh or contact support.')
+    ).toBeInTheDocument();
+    expect(mockShowsService.createShow).not.toHaveBeenCalled();
+  });
+
+  it('displays the error message returned by showsService.createShow', async () => {
+    mockShowsService.createShow.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'new row violates row-level security policy for table "shows"' },
+    });
+
+    renderWithRouter();
+
+    fireEvent.click(await screen.findByRole('button', { name: /\+ create new show/i }));
+    fireEvent.change(screen.getByPlaceholderText(/enter show title/i), {
+      target: { value: 'Failing Show' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^create show$/i }));
+
+    expect(
+      await screen.findByText('new row violates row-level security policy for table "shows"')
+    ).toBeInTheDocument();
+  });
 });
