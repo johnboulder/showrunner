@@ -253,6 +253,13 @@ export const showsService = {
   },
 
   async createShow(showData: CreateShowData): Promise<{ data: Show | null; error: any }> {
+    if (!showData.org_id) {
+      return {
+        data: null,
+        error: { message: 'An active organization is required to create a show.' },
+      };
+    }
+
     const { data: { user } } = await supabase.auth.getUser();
     
     if (!user) {

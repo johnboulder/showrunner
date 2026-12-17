@@ -257,6 +257,43 @@ describe('ShowsService', () => {
 
         await expect(showsService.createShow(createData)).rejects.toThrow('Auth service unavailable');
       });
+
+      it('should return validation error without calling supabase when org_id is missing or empty', async () => {
+        const result = await showsService.createShow({
+          title: 'Show Without Org',
+          org_id: '',
+        });
+
+        expect(result).toEqual({
+          data: null,
+          error: { message: 'An active organization is required to create a show.' },
+        });
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+
+      it('should return RLS 42501 error when insert fails row-level security', async () => {
+        const rlsError = {
+          code: '42501',
+          details: null,
+          hint: null,
+          message: 'new row violates row-level security policy for table "shows"',
+        };
+        mockSingle.mockResolvedValueOnce({
+          data: null,
+          error: rlsError,
+        });
+        mockSelect.mockReturnValue({ single: mockSingle });
+
+        const result = await showsService.createShow({
+          title: 'Blocked Show',
+          org_id: 'org-1',
+        });
+
+        expect(result).toEqual({
+          data: null,
+          error: rlsError,
+        });
+      });
     });
 
     describe('updateShow', () => {
