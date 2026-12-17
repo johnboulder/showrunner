@@ -1733,7 +1733,12 @@ function ManageShow() {
 
   const handleCreateShow = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newShowTitle.trim() || !activeOrg) return;
+    if (!newShowTitle.trim()) return;
+    if (!activeOrg) {
+      setError('No active organization found for your account. Please refresh or contact support.');
+      setShowCreateShowModal(false);
+      return;
+    }
 
     try {
       setIsCreatingShow(true);

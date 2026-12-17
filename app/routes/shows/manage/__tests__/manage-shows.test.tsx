@@ -71,14 +71,16 @@ jest.mock('~/services/contact-log-service', () => ({
   },
 }));
 
+const mockOrgContext = {
+  activeOrg: { id: 'org-1', name: 'Test Comedy Org' } as { id: string; name: string } | null,
+  organizations: [{ id: 'org-1', name: 'Test Comedy Org' }],
+  isLoading: false,
+  setActiveOrg: jest.fn(),
+  refreshOrganizations: jest.fn(),
+};
+
 jest.mock('~/contexts/org-context', () => ({
-  useOrg: () => ({
-    activeOrg: { id: 'org-1', name: 'Test Comedy Org' },
-    organizations: [{ id: 'org-1', name: 'Test Comedy Org' }],
-    isLoading: false,
-    setActiveOrg: jest.fn(),
-    refreshOrganizations: jest.fn(),
-  }),
+  useOrg: () => mockOrgContext,
 }));
 
 jest.mock('~/components/protected-route', () => ({
@@ -148,6 +150,7 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOrgContext.activeOrg = { id: 'org-1', name: 'Test Comedy Org' };
     mockUseParams.mockReturnValue({ showId: 'show-1' });
     mockUseNavigate.mockReturnValue(mockNavigate);
     jest.spyOn(window, 'confirm').mockReturnValue(true);
@@ -281,6 +284,42 @@ describe('ManageShow Route (Spreadsheet Planner)', () => {
       });
       expect(mockNavigate).toHaveBeenCalledWith('/shows/show-3/manage');
     });
+  });
+
+  it('displays an error alert when creating a show without an active organization', async () => {
+    const user = userEvent.setup();
+    mockOrgContext.activeOrg = null;
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    await user.click(screen.getByRole('button', { name: /New Show/i }));
+    await user.type(screen.getByLabelText(/Show Title/i), 'Orphaned Show');
+    await user.click(screen.getByRole('button', { name: /^Create Show$/i }));
+
+    expect(
+      await screen.findByText('No active organization found for your account. Please refresh or contact support.')
+    ).toBeInTheDocument();
+    expect(mockShows.createShow).not.toHaveBeenCalled();
+  });
+
+  it('displays the error message returned by showsService.createShow', async () => {
+    const user = userEvent.setup();
+    mockShows.createShow.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'new row violates row-level security policy for table "shows"' },
+    });
+
+    render(<ManageShow />);
+    await screen.findByText('Claire Sundbye');
+
+    await user.click(screen.getByRole('button', { name: /New Show/i }));
+    await user.type(screen.getByLabelText(/Show Title/i), 'Failing Show');
+    await user.click(screen.getByRole('button', { name: /^Create Show$/i }));
+
+    expect(
+      await screen.findByText('new row violates row-level security policy for table "shows"')
+    ).toBeInTheDocument();
   });
 
   it('shows Show not found warning when showId does not exist', async () => {
