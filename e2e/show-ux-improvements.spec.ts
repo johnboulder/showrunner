@@ -10,7 +10,35 @@ const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || '';
 const TEST_EMAIL = process.env.E2E_TEST_EMAIL || 'test@example.com';
 const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || 'test123456';
 
+async function getMemberOrgId(): Promise<string | null> {
+  if (!supabaseUrl || !supabaseKey) return null;
+  const supabase = createClient(supabaseUrl, supabaseKey);
+  try {
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email: TEST_EMAIL,
+      password: TEST_PASSWORD,
+    });
+    if (authError || !authData.user) return null;
+    const { data: members } = await supabase
+      .from('organization_members')
+      .select('org_id')
+      .eq('user_id', authData.user.id)
+      .limit(1);
+    await supabase.auth.signOut();
+    return members?.[0]?.org_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function login(page: Page) {
+  const memberOrgId = await getMemberOrgId();
+  if (memberOrgId) {
+    await page.addInitScript((orgId) => {
+      window.localStorage.setItem('showrunner_active_org', orgId);
+    }, memberOrgId);
+  }
+
   await page.goto('/login');
 
   await expect(page.locator('nav').getByRole('button', { name: /^Sign In$/i }))
@@ -27,11 +55,12 @@ test.describe('Show UX Improvements Regression Suite', () => {
   test.describe.configure({ mode: 'serial' });
 
   const suffix = Date.now();
+  const shortTag = String(suffix).slice(-4);
   const showTitle = `E2E UX Show ${suffix}`;
-  const pastePerf1 = `E2E Paste A ${suffix}`;
-  const pastePerf2 = `E2E Paste B ${suffix}`;
-  const pastePerf3 = `E2E Paste C ${suffix}`;
-  const manualPerf = `E2E DefaultTime ${suffix}`;
+  const pastePerf1 = `Zelda Kestrel ${shortTag}`;
+  const pastePerf2 = `Bramwell Finch ${shortTag}`;
+  const pastePerf3 = `Nadia Vesper ${shortTag}`;
+  const manualPerf = `Orson Halcyon ${shortTag}`;
 
   test.afterAll(async () => {
     if (!supabaseUrl || !supabaseKey) return;
@@ -73,7 +102,7 @@ test.describe('Show UX Improvements Regression Suite', () => {
 
     // Add show date with ticket link
     await page.getByRole('button', { name: /add first show date/i }).click();
-    await page.getByLabel(/show date/i).fill('2026-12-20');
+    await page.getByTestId('date-input').fill('2026-12-20');
     await page.getByLabel(/show time/i).fill('20:00');
     await page.getByTestId('ticket-url-input').fill('https://tickets.example.com/e2e');
     await page.getByRole('button', { name: /^add date$/i }).click();
@@ -119,7 +148,7 @@ test.describe('Show UX Improvements Regression Suite', () => {
     // Copy run order & verify clipboard
     await page.getByRole('button', { name: /copy run order for/i }).first().click();
     const copiedRunOrder = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copiedRunOrder).toBe(
+    expect(copiedRunOrder.replace(/\r\n/g, '\n')).toBe(
       `${manualPerf} - 7m\n${pastePerf1} - 7m\n${pastePerf2} - 7m\n${pastePerf3} - 7m`
     );
 
