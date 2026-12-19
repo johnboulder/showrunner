@@ -116,6 +116,13 @@ test.describe('Show UX Improvements Regression Suite', () => {
     await expect(page.getByText(pastePerf2)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(pastePerf3)).toBeVisible({ timeout: 10000 });
 
+    // Copy run order & verify clipboard
+    await page.getByRole('button', { name: /copy run order for/i }).first().click();
+    const copiedRunOrder = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedRunOrder).toBe(
+      `${manualPerf} - 7m\n${pastePerf1} - 7m\n${pastePerf2} - 7m\n${pastePerf3} - 7m`
+    );
+
     // Copy group chat message & verify clipboard
     await page.getByRole('button', { name: /copy group chat message for/i }).first().click();
     const copiedMsg = await page.evaluate(() => navigator.clipboard.readText());
