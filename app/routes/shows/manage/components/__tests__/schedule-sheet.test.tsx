@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ScheduleSheet, type ScheduleSheetProps } from '../schedule-sheet';
 import { getShowPermissions } from '~/services/shows-service';
@@ -587,5 +587,169 @@ describe('ScheduleSheet', () => {
     fireEvent.dragOver(febEmptyRow1, { dataTransfer });
     fireEvent.drop(febEmptyRow1, { dataTransfer });
     expect(onDropToBookPerformer).toHaveBeenCalledWith(tb1, 'inst-feb', 1);
+  });
+
+  describe('Copy Run Order button', () => {
+    it('renders a Copy run order button for each show date column', () => {
+      render(<ScheduleSheet {...buildProps()} />);
+
+      const buttons = screen.getAllByRole('button', { name: /Copy run order for/i });
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0]).toBeEnabled();
+      expect(buttons[0]).toHaveAttribute('title', 'Copy run order');
+      expect(buttons[1]).toBeEnabled();
+      expect(buttons[1]).toHaveAttribute('title', 'Copy run order');
+    });
+
+    it('disables the button when a column has zero active performers (empty or only dropped/backups)', async () => {
+      const user = userEvent.setup();
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+
+      render(
+        <ScheduleSheet
+          {...buildProps({
+            instancePerformers: {
+              'inst-jan': [],
+              'inst-feb': [
+                makeEntry('d1', 'inst-feb', 'p1', 'Dropped Act', 0, { booking_status: 'dropped' }),
+                makeEntry('b1', 'inst-feb', 'p2', 'Backup Act', 1, { performance_role: 'backup' }),
+              ],
+            },
+          })}
+        />
+      );
+
+      const buttons = screen.getAllByRole('button', { name: /Copy run order for/i });
+      expect(buttons).toHaveLength(2);
+      for (const btn of buttons) {
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveAttribute('title', 'No active performers to copy');
+        await user.click(btn);
+      }
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('copies active performers in position order, excluding dropped/backups, with default_performer_time and 10m fallbacks', async () => {
+      const user = userEvent.setup();
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+
+      const propsWithUnsetTimes = buildProps({
+        currentShow: { ...show1, default_performer_time: '7m' },
+        instancePerformers: {
+          'inst-jan': [
+            makeEntry('s3', 'inst-jan', 'p3', 'Dane Arden', 2, { booking_status: 'pending', performance_time: undefined }),
+            makeEntry('s1', 'inst-jan', 'p1', 'Claire Sundbye', 0, { booking_status: 'confirmed', performance_time: '12m' }),
+            makeEntry('s4', 'inst-jan', 'p4', 'Jarrell Scott Barnes', 3, { booking_status: 'dropped', performance_time: '15m' }),
+            makeEntry('b1', 'inst-jan', 'p5', 'Luis Arrevalo', 4, { performance_role: 'backup', booking_status: 'pending', performance_time: '10m' }),
+            makeEntry('s2', 'inst-jan', 'p2', 'John McCombs', 1, { booking_status: 'confirmed', performance_time: '' }),
+          ],
+          'inst-feb': [
+            makeEntry('s5', 'inst-feb', 'p1', 'Claire Sundbye', 0, { booking_status: 'confirmed', performance_time: undefined }),
+          ],
+        },
+      });
+
+      const { rerender } = render(<ScheduleSheet {...propsWithUnsetTimes} />);
+
+      const buttons = screen.getAllByRole('button', { name: /Copy run order for/i });
+      await user.click(buttons[0]);
+      expect(writeText).toHaveBeenCalledWith(
+        'Claire Sundbye - 12m\nJohn McCombs - 7m\nDane Arden - 7m'
+      );
+
+      // When currentShow.default_performer_time is unset, falls back to DEFAULT_PERFORMANCE_TIME ('10m')
+      writeText.mockClear();
+      rerender(
+        <ScheduleSheet
+          {...buildProps({
+            currentShow: { ...show1, default_performer_time: undefined },
+            instancePerformers: {
+              'inst-jan': propsWithUnsetTimes.instancePerformers['inst-jan'],
+              'inst-feb': [
+                makeEntry('s5', 'inst-feb', 'p1', 'Claire Sundbye', 0, { booking_status: 'confirmed', performance_time: undefined }),
+              ],
+            },
+          })}
+        />
+      );
+      const febButton = screen.getAllByRole('button', { name: /Copy run order for/i })[1];
+      await user.click(febButton);
+      expect(writeText).toHaveBeenCalledWith('Claire Sundbye - 10m');
+    });
+
+    it('shows Copied confirmation with FaCheck scoped to clicked column and clears after 2000ms', async () => {
+      jest.useFakeTimers();
+      try {
+        const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText },
+          configurable: true,
+        });
+
+        render(<ScheduleSheet {...buildProps()} />);
+
+        const buttons = screen.getAllByRole('button', { name: /Copy run order for/i });
+        await user.click(buttons[0]);
+
+        await waitFor(() => {
+          expect(buttons[0]).toHaveAttribute('title', 'Copied');
+        });
+        expect(buttons[0].querySelector('svg')).toHaveClass('text-success');
+        expect(buttons[1]).toHaveAttribute('title', 'Copy run order');
+        expect(buttons[1].querySelector('svg')).not.toHaveClass('text-success');
+
+        act(() => {
+          jest.advanceTimersByTime(2000);
+        });
+
+        expect(buttons[0]).toHaveAttribute('title', 'Copy run order');
+        expect(buttons[0].querySelector('svg')).not.toHaveClass('text-success');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('calls onCopyError when clipboard writeText rejects or clipboard is unavailable without setting copied state', async () => {
+      const user = userEvent.setup();
+      const onCopyError = jest.fn();
+      const writeText = jest.fn().mockRejectedValue(new Error('Permission denied'));
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+
+      const { rerender } = render(<ScheduleSheet {...buildProps({ onCopyError })} />);
+
+      const janButton = screen.getAllByRole('button', { name: /Copy run order for/i })[0];
+      await user.click(janButton);
+
+      expect(onCopyError).toHaveBeenCalledWith('Failed to copy to clipboard.');
+      expect(janButton).toHaveAttribute('title', 'Copy run order');
+      expect(janButton.querySelector('svg')).not.toHaveClass('text-success');
+
+      // Unavailable clipboard
+      onCopyError.mockClear();
+      Object.defineProperty(navigator, 'clipboard', {
+        value: undefined,
+        configurable: true,
+      });
+      rerender(<ScheduleSheet {...buildProps({ onCopyError })} />);
+
+      const janButtonAfter = screen.getAllByRole('button', { name: /Copy run order for/i })[0];
+      await user.click(janButtonAfter);
+
+      expect(onCopyError).toHaveBeenCalledWith('Clipboard is not available in this browser.');
+      expect(janButtonAfter).toHaveAttribute('title', 'Copy run order');
+      expect(janButtonAfter.querySelector('svg')).not.toHaveClass('text-success');
+    });
   });
 });

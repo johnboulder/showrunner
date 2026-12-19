@@ -20,6 +20,7 @@ import {
   FaShareAlt,
   FaPaperPlane,
   FaListUl,
+  FaListOl,
 } from 'react-icons/fa';
 import {
   getShowPermissions,
@@ -38,6 +39,7 @@ import {
   formatTotalRuntime,
 } from '../utils/performance-time';
 import { renderGroupChatMessage, renderBookingMessage } from '../utils/message-template';
+import { formatRunOrder } from '../utils/run-order';
 import { parseInlineShowDate } from '../utils/date-parser';
 import { LineupSlotCell } from './lineup-slot-cell';
 import { ToBookDrawer } from './to-book-drawer';
@@ -188,6 +190,7 @@ export function ScheduleSheet({
   const [copiedMessageFor, setCopiedMessageFor] = useState<string | null>(null);
   const [copiedBookingFor, setCopiedBookingFor] = useState<string | null>(null);
   const [copiedTicketFor, setCopiedTicketFor] = useState<string | null>(null);
+  const [copiedRunOrderFor, setCopiedRunOrderFor] = useState<string | null>(null);
   const [toBookOpen, setToBookOpen] = useState(false);
 
   const [newDateText, setNewDateText] = useState('');
@@ -321,6 +324,7 @@ export function ScheduleSheet({
         instance,
         lineup,
         visibleLineup,
+        activeEntries,
         backups,
         activeCount: activeEntries.length,
         dropCount,
@@ -573,7 +577,8 @@ export function ScheduleSheet({
                 <th className="schedule-sheet-idx-col" scope="col">
                   #
                 </th>
-                {columnData.map(({ instance }) => {
+                {columnData.map((col) => {
+                  const { instance } = col;
                   const { month, dateText, dayAndTime } = formatInstanceHeader(instance.show_date);
                   return (
                     <th key={instance.id} scope="col" title={instance.notes || undefined}>
@@ -678,6 +683,39 @@ export function ScheduleSheet({
                                 <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
                               ) : (
                                 <FaPaperPlane aria-hidden="true" style={{ fontSize: '12px' }} />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              className={`btn btn-link btn-sm p-0 ${col.activeCount === 0 ? 'text-muted opacity-50' : 'text-secondary'}`}
+                              disabled={col.activeCount === 0}
+                              title={
+                                col.activeCount === 0
+                                  ? 'No active performers to copy'
+                                  : copiedRunOrderFor === instance.id
+                                    ? 'Copied'
+                                    : 'Copy run order'
+                              }
+                              aria-label={`Copy run order for ${dateText}`}
+                              onClick={() => {
+                                const text = formatRunOrder(
+                                  col.activeEntries,
+                                  currentShow.default_performer_time ?? DEFAULT_PERFORMANCE_TIME
+                                );
+                                if (!text) return;
+                                void copyToClipboard(text, () => {
+                                  setCopiedRunOrderFor(instance.id);
+                                  setTimeout(() => {
+                                    setCopiedRunOrderFor((prev) => (prev === instance.id ? null : prev));
+                                  }, 2000);
+                                });
+                              }}
+                            >
+                              {copiedRunOrderFor === instance.id ? (
+                                <FaCheck className="text-success" aria-hidden="true" style={{ fontSize: '12px' }} />
+                              ) : (
+                                <FaListOl aria-hidden="true" style={{ fontSize: '12px' }} />
                               )}
                             </button>
 
